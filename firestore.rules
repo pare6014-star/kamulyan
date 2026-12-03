@@ -1,0 +1,437 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'pare6014@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidSharedUids(listVal) {
+      return listVal is list
+        && listVal.size() <= 10
+        && (listVal.size() == 0 || (listVal[0] is string && isValidId(listVal[0])));
+    }
+
+    function isValidOperatorLabel(val) {
+      return val is string && val.size() <= 32 && val in ['Master', 'Kasir'];
+    }
+
+    function isValidUserRoleProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && isValidOperatorLabel(data.displayName)
+        && data.role is string
+        && data.role.size() <= 16
+        && data.role in ['master', 'kasir']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string
+        && data.email.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'role', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.role is string
+        && data.role.size() <= 16
+        && data.role == 'master'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSpotSession(data, sessionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'sharedUids',
+          'spotNumber',
+          'anglerName',
+          'note',
+          'startedAt',
+          'endedAt',
+          'status',
+          'ticketFee',
+          'billedMinutes',
+          'checkedInBy',
+          'checkedOutBy',
+          'cancelledBy',
+          'cancelledAt',
+          'cancelReason',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'sharedUids',
+          'spotNumber',
+          'anglerName',
+          'note',
+          'startedAt',
+          'endedAt',
+          'status',
+          'ticketFee',
+          'billedMinutes',
+          'checkedInBy',
+          'checkedOutBy',
+          'cancelledBy',
+          'cancelledAt',
+          'cancelReason',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == sessionId
+        && isValidId(data.ownerUid)
+        && isValidSharedUids(data.sharedUids)
+        && data.spotNumber is int
+        && data.spotNumber >= 1
+        && data.spotNumber <= 100
+        && data.anglerName is string
+        && data.anglerName.size() <= 100
+        && data.note is string
+        && data.note.size() <= 200
+        && data.startedAt is string
+        && data.startedAt.size() >= 10
+        && data.startedAt.size() <= 40
+        && (data.endedAt == null || (data.endedAt is string && data.endedAt.size() <= 40))
+        && data.status is string
+        && data.status.size() <= 20
+        && data.status in ['active', 'completed', 'cancelled']
+        && (data.ticketFee is int || data.ticketFee is float)
+        && data.ticketFee >= 0
+        && data.billedMinutes is int
+        && data.billedMinutes >= 0
+        && isValidOperatorLabel(data.checkedInBy)
+        && (data.checkedOutBy == null || isValidOperatorLabel(data.checkedOutBy))
+        && (data.cancelledBy == null || isValidOperatorLabel(data.cancelledBy))
+        && (data.cancelledAt == null || (data.cancelledAt is string && data.cancelledAt.size() <= 40))
+        && (data.cancelReason == null || (data.cancelReason is string && data.cancelReason.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCashTransaction(data, transactionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'sharedUids',
+          'type',
+          'category',
+          'amount',
+          'weightKg',
+          'fishCount',
+          'description',
+          'spotNumber',
+          'sessionId',
+          'status',
+          'createdAt',
+          'serverCreatedAt',
+          'updatedAt',
+          'recordedBy',
+          'cancelledBy',
+          'cancelledAt',
+          'cancelReason'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'sharedUids',
+          'type',
+          'category',
+          'amount',
+          'weightKg',
+          'fishCount',
+          'description',
+          'spotNumber',
+          'sessionId',
+          'status',
+          'createdAt',
+          'serverCreatedAt',
+          'updatedAt',
+          'recordedBy',
+          'cancelledBy',
+          'cancelledAt',
+          'cancelReason'
+        ])
+        && isValidId(data.id)
+        && data.id == transactionId
+        && isValidId(data.ownerUid)
+        && isValidSharedUids(data.sharedUids)
+        && data.type is string
+        && data.type.size() <= 16
+        && data.type in ['income', 'expense']
+        && data.category is string
+        && data.category.size() <= 32
+        && data.category in [
+          'ticket',
+          'jual_ikan',
+          'modal_ikan',
+          'warung',
+          'modal_warung',
+          'umpan_pakan',
+          'operational',
+          'other'
+        ]
+        && (data.amount is int || data.amount is float)
+        && data.amount >= 0
+        && (data.weightKg == null || ((data.weightKg is int || data.weightKg is float) && data.weightKg > 0))
+        && (data.fishCount == null || (data.fishCount is int && data.fishCount > 0))
+        && data.description is string
+        && data.description.size() <= 240
+        && (data.spotNumber == null || (data.spotNumber is int && data.spotNumber >= 1 && data.spotNumber <= 100))
+        && (data.sessionId == null || isValidId(data.sessionId))
+        && data.status is string
+        && data.status.size() <= 20
+        && data.status in ['active', 'cancelled']
+        && data.createdAt is string
+        && data.createdAt.size() >= 10
+        && data.createdAt.size() <= 40
+        && data.serverCreatedAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidOperatorLabel(data.recordedBy)
+        && (data.cancelledBy == null || isValidOperatorLabel(data.cancelledBy))
+        && (data.cancelledAt == null || (data.cancelledAt is string && data.cancelledAt.size() <= 40))
+        && (data.cancelReason == null || (data.cancelReason is string && data.cancelReason.size() <= 200));
+    }
+
+    function isValidTariffSettings(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'sharedUids',
+          'hourlyRate',
+          'minimumMinutes',
+          'roundingIntervalMinutes',
+          'updatedBy',
+          'updatedAt',
+          'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'sharedUids',
+          'hourlyRate',
+          'minimumMinutes',
+          'roundingIntervalMinutes',
+          'updatedBy',
+          'updatedAt',
+          'serverUpdatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidSharedUids(data.sharedUids)
+        && (data.hourlyRate is int || data.hourlyRate is float)
+        && data.hourlyRate >= 0
+        && data.minimumMinutes is int
+        && data.minimumMinutes >= 1
+        && data.roundingIntervalMinutes is int
+        && data.roundingIntervalMinutes >= 1
+        && isValidOperatorLabel(data.updatedBy)
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 10
+        && data.updatedAt.size() <= 40
+        && data.serverUpdatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserRoleProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isBootstrapAdmin() || (incoming().role == 'kasir' && incoming().displayName == 'Kasir'));
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserRoleProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])));
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && isValidId(docId)
+          && (isOwner(userId) || isAdmin())
+          && isValidUserPrivateProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(docId)
+          && (isOwner(userId) || isAdmin())
+          && isValidUserPrivateProfile(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isValidId(userId)
+        && isBootstrapAdmin()
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId)
+        && isBootstrapAdmin()
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(userId) && isBootstrapAdmin();
+    }
+
+    match /spot_sessions/{sessionId} {
+      allow get: if isValidId(sessionId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isBootstrapAdmin());
+      allow create: if isValidId(sessionId)
+        && isVerifiedUser()
+        && isValidSpotSession(incoming(), sessionId)
+        && incoming().ownerUid == request.auth.uid
+        && (incoming().status == 'active' || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId)
+        && isVerifiedUser()
+        && isValidSpotSession(incoming(), sessionId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().status == 'active'
+            && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids)
+            && (
+              (incoming().status == 'completed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endedAt', 'ticketFee', 'billedMinutes', 'checkedOutBy', 'updatedAt']))
+              || (incoming().status == 'active' && incoming().diff(existing()).affectedKeys().hasOnly(['spotNumber', 'updatedAt']))
+              || (incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledAt', 'cancelReason', 'updatedAt']))
+            )
+          )
+        );
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
+    match /cash_transactions/{transactionId} {
+      allow get: if isValidId(transactionId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isBootstrapAdmin());
+      allow create: if isValidId(transactionId)
+        && isVerifiedUser()
+        && isValidCashTransaction(incoming(), transactionId)
+        && incoming().ownerUid == request.auth.uid
+        && (incoming().status == 'active' || isAdmin())
+        && incoming().serverCreatedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().sessionId == null
+          || exists(/databases/$(database)/documents/spot_sessions/$(incoming().sessionId))
+          || existsAfter(/databases/$(database)/documents/spot_sessions/$(incoming().sessionId))
+        );
+      allow update: if isValidId(transactionId)
+        && isVerifiedUser()
+        && isValidCashTransaction(incoming(), transactionId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().serverCreatedAt == existing().serverCreatedAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().status == 'active'
+            && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids)
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledAt', 'cancelReason', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(transactionId) && isAdmin();
+    }
+
+    match /tariff_settings/{settingId} {
+      allow get: if isValidId(settingId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isBootstrapAdmin());
+      allow create: if isValidId(settingId)
+        && isAdmin()
+        && isValidTariffSettings(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().serverUpdatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isAdmin()
+        && isValidTariffSettings(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().serverUpdatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'hourlyRate',
+          'minimumMinutes',
+          'roundingIntervalMinutes',
+          'updatedBy',
+          'updatedAt',
+          'serverUpdatedAt',
+          'sharedUids'
+        ]);
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /test/{docId} {
+      allow get: if isValidId(docId) && isVerifiedUser();
+    }
+  }
+}

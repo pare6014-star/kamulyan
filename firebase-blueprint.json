@@ -1,0 +1,364 @@
+{
+  "entities": {
+    "UserRoleProfile": {
+      "title": "UserRoleProfile",
+      "description": "Non-PII operator role record for Tirta Kamulyan cashier access control.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "role": {
+          "type": "string",
+          "enum": ["master", "kasir"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Isolated PII profile containing operator email.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted Master administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["master"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "createdAt"]
+    },
+    "SpotSession": {
+      "title": "SpotSession",
+      "description": "Fishing spot session record (spots 1-100) with duration billing and cancellation audit.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sharedUids": {
+          "type": "array",
+          "description": "Bounded list of authorized operator UIDs (max 10)."
+        },
+        "spotNumber": {
+          "type": "integer",
+          "description": "Fishing spot number between 1 and 100."
+        },
+        "anglerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "startedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "endedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed", "cancelled"],
+          "maxLength": 20
+        },
+        "ticketFee": {
+          "type": "number"
+        },
+        "billedMinutes": {
+          "type": "integer"
+        },
+        "checkedInBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "checkedOutBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "cancelledBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "cancelledAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cancelReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "sharedUids",
+        "spotNumber",
+        "anglerName",
+        "note",
+        "startedAt",
+        "status",
+        "ticketFee",
+        "billedMinutes",
+        "checkedInBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CashTransaction": {
+      "title": "CashTransaction",
+      "description": "Ledger entry for ticket sales, fish sales, fish capital, warung sales, and warung capital.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sharedUids": {
+          "type": "array",
+          "description": "Bounded list of authorized operator UIDs (max 10)."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"],
+          "maxLength": 16
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "ticket",
+            "jual_ikan",
+            "modal_ikan",
+            "warung",
+            "modal_warung",
+            "umpan_pakan",
+            "operational",
+            "other"
+          ],
+          "maxLength": 32
+        },
+        "amount": {
+          "type": "number"
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "fishCount": {
+          "type": "integer"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "spotNumber": {
+          "type": "integer"
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "cancelled"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "recordedBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "cancelledBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "cancelledAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cancelReason": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "sharedUids",
+        "type",
+        "category",
+        "amount",
+        "description",
+        "status",
+        "createdAt",
+        "serverCreatedAt",
+        "updatedAt",
+        "recordedBy"
+      ]
+    },
+    "TariffSettings": {
+      "title": "TariffSettings",
+      "description": "Duration-based ticket pricing configuration managed by Master.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sharedUids": {
+          "type": "array",
+          "description": "Bounded list of authorized operator UIDs (max 10)."
+        },
+        "hourlyRate": {
+          "type": "number"
+        },
+        "minimumMinutes": {
+          "type": "integer"
+        },
+        "roundingIntervalMinutes": {
+          "type": "integer"
+        },
+        "updatedBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "sharedUids",
+        "hourlyRate",
+        "minimumMinutes",
+        "roundingIntervalMinutes",
+        "updatedBy",
+        "updatedAt",
+        "serverUpdatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserRoleProfile" },
+      "description": "Non-PII operator role profile keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Isolated private PII profile keyed by Firebase Auth UID."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted Master administrator directory."
+    },
+    "/spot_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/SpotSession" },
+      "description": "Fishing spot sessions for spots 1-100."
+    },
+    "/cash_transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/CashTransaction" },
+      "description": "Financial ledger for tickets, fish sales/capital, and warung sales/capital."
+    },
+    "/tariff_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/TariffSettings" },
+      "description": "Duration tariff configuration document."
+    }
+  }
+}
