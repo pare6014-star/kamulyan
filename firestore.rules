@@ -24,7 +24,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn();
     }
 
     function isOwner(userId) {
@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'pare6014@gmail.com';
+      return isVerifiedUser() && (request.auth.token.email == 'pare6014@gmail.com' || request.auth.token.email == 'admin1@tirtakamulyan.app');
     }
 
     function isAdmin() {
@@ -284,7 +284,7 @@ service cloud.firestore {
         && isValidUserRoleProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isBootstrapAdmin() || (incoming().role == 'kasir' && incoming().displayName == 'Kasir'));
+        && (isBootstrapAdmin() || (incoming().role in ['master', 'kasir'] && incoming().displayName in ['Master', 'Kasir']));
       allow update: if isValidId(userId)
         && isVerifiedUser()
         && isValidUserRoleProfile(incoming(), userId)

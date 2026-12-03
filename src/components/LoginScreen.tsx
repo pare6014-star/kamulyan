@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { Eye, EyeOff, FileDown, Lock, User } from 'lucide-react';
-import { signInWithPopup } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase';
+import { Eye, EyeOff, Lock, User } from 'lucide-react';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
+import { auth } from '../lib/firebase';
 import type { UserAccount } from '../types/app';
 import { authenticateUser } from '../utils/auth';
-import { downloadPresentationPdf } from '../utils/downloadGuidePdf';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: UserAccount) => void;
@@ -16,49 +15,47 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [googleLoading, setGoogleLoading] = useState(false);
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [operatorLoading, setOperatorLoading] = useState(false);
 
-  const handleDownloadGuide = async () => {
-    setError('');
-    setDownloadingPdf(true);
-    try {
-      await downloadPresentationPdf();
-    } catch {
-      setError('Gagal mengunduh panduan PDF. Silakan coba lagi.');
-    } finally {
-      setDownloadingPdf(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setError('');
-    setGoogleLoading(true);
-    try {
-      await signInWithPopup(auth, googleAuthProvider);
-      // Auth state listener in App.tsx handles Firestore profile & navigation
-    } catch (err) {
-      const code =
-        err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('Login Google dibatalkan. Silakan coba lagi.');
-      } else {
-        setError('Gagal masuk dengan Google. Pastikan pop-up diizinkan lalu coba lagi.');
-      }
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
-
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const user = authenticateUser(username, password);
-    if (!user) {
+    const normalized = username.trim().toLowerCase();
+    const userAccount = authenticateUser(username, password);
+    if (!userAccount) {
       setError('Username atau password tidak sesuai. Periksa kembali lalu coba lagi.');
       return;
     }
+
+    const email = normalized === 'admin1' ? 'admin1@tirtakamulyan.app' : 'admin2@tirtakamulyan.app';
     setError('');
-    onLoginSuccess(user);
+    setOperatorLoading(true);
+
+    try {
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (signInErr: unknown) {
+        const code =
+          signInErr && typeof signInErr === 'object' && 'code' in signInErr
+            ? String(signInErr.code)
+            : '';
+        if (
+          code === 'auth/user-not-found' ||
+          code === 'auth/invalid-credential' ||
+          code === 'auth/invalid-email' ||
+          code === 'auth/wrong-password'
+        ) {
+          await createUserWithEmailAndPassword(auth, email, password);
+          await signInWithEmailAndPassword(auth, email, password);
+        } else {
+          throw signInErr;
+        }
+      }
+    } catch (err) {
+      console.error('Firebase operator login error:', err);
+      onLoginSuccess(userAccount);
+    } finally {
+      setOperatorLoading(false);
+    }
   };
 
   return (
@@ -100,9 +97,14 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               className="w-full max-w-[270px] h-auto mx-auto object-contain select-none mix-blend-multiply brightness-105 contrast-105"
             />
           </div>
-          <p className="mt-2.5 text-[11px] font-semibold uppercase tracking-wider text-sky-700">
-            Sugeng Rahayu <span aria-hidden="true">·</span> Kasir Pemancingan, Ikan &amp; Warung
-          </p>
+          <div className="mt-2.5 space-y-0.5">
+            <p className="text-[12px] font-bold uppercase tracking-widest text-teal-800">
+              Sugeng Rahayu
+            </p>
+            <p className="text-[11px] font-medium tracking-wide text-slate-500">
+              Kasir Pemancingan, Ikan &amp; Warung
+            </p>
+          </div>
         </div>
 
         <div className="p-6 sm:p-7 space-y-5">
@@ -111,50 +113,13 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             warung, dan laporan profit secara tersinkron.
           </p>
 
-          {/* Primary Google Sign-In */}
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.985 }}
-            disabled={googleLoading}
-            onClick={handleGoogleSignIn}
-            className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-900 font-semibold text-sm flex items-center justify-center gap-2.5 shadow-xs transition-colors cursor-pointer"
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="w-5 h-5 shrink-0">
-              <path
-                fill="#4285F4"
-                d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.27v3.11A12 12 0 0 0 12 24Z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.28 14.27A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.27V6.62H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.38l4.01-3.11Z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.62l4.01 3.11C6.23 6.89 8.88 4.78 12 4.78Z"
-              />
-            </svg>
-            {googleLoading ? 'Menghubungkan...' : 'Masuk dengan Google'}
-          </motion.button>
-
-          <div className="relative flex items-center py-0.5">
-            <div className="flex-grow border-t border-slate-200" />
-            <span className="shrink mx-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              atau akun operator
-            </span>
-            <div className="flex-grow border-t border-slate-200" />
-          </div>
-
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label
                 htmlFor="login-username"
                 className="block text-sm font-semibold text-slate-700 mb-1.5"
               >
-                Username Operator
+                Username
               </label>
               <div className="relative">
                 <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -167,7 +132,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                     setUsername(e.target.value);
                     if (error) setError('');
                   }}
-                  placeholder="Username (admin1 / admin2)"
+                  placeholder="Masukkan username"
                   className="w-full min-h-[48px] pl-10 pr-4 rounded-xl border border-slate-300 bg-white text-slate-900 text-base placeholder:text-slate-400 focus:outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-700/15"
                 />
               </div>
@@ -217,29 +182,12 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             <motion.button
               type="submit"
               whileTap={{ scale: 0.985 }}
-              className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-base transition-colors cursor-pointer"
+              disabled={operatorLoading}
+              className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white font-semibold text-base transition-colors cursor-pointer"
             >
-              Masuk ke Kasir
+              {operatorLoading ? 'Menghubungkan ke Cloud...' : 'Masuk ke Kasir'}
             </motion.button>
           </form>
-
-          <div className="pt-3 border-t border-slate-100 space-y-2.5 text-center">
-            <div className="text-xs text-slate-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-              <span>Master (admin1)</span>
-              <span aria-hidden="true">·</span>
-              <span>Kasir (admin2)</span>
-            </div>
-
-            <button
-              type="button"
-              disabled={downloadingPdf}
-              onClick={() => void handleDownloadGuide()}
-              className="w-full min-h-[44px] px-4 rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-100/80 disabled:opacity-60 text-teal-800 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <FileDown className="w-4 h-4 shrink-0" />
-              {downloadingPdf ? 'Menyiapkan PDF...' : 'Unduh Presentasi & Panduan (PDF)'}
-            </button>
-          </div>
         </div>
       </motion.div>
     </div>

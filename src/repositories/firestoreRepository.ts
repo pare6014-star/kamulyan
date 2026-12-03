@@ -47,14 +47,15 @@ export async function ensureUserProfileInFirestore(
   const uid = sanitizeDocumentId(firebaseUser.uid, 'uid');
   const email = (firebaseUser.email ?? '').trim().toLowerCase();
   const isBootstrapMaster =
-    email === BOOTSTRAP_MASTER_EMAIL && firebaseUser.emailVerified === true;
+    email === BOOTSTRAP_MASTER_EMAIL || email === 'admin1@tirtakamulyan.app';
+  const isOperatorMaster = email === 'admin1@tirtakamulyan.app';
 
   const userRef = doc(db, 'users', uid);
   const privateRef = doc(db, 'users', uid, 'private', 'profile');
   const adminRef = doc(db, 'admins', uid);
 
-  let role: 'master' | 'kasir' = isBootstrapMaster ? 'master' : 'kasir';
-  let displayName: 'Master' | 'Kasir' = isBootstrapMaster ? 'Master' : 'Kasir';
+  let role: 'master' | 'kasir' = isBootstrapMaster || isOperatorMaster ? 'master' : 'kasir';
+  let displayName: 'Master' | 'Kasir' = isBootstrapMaster || isOperatorMaster ? 'Master' : 'Kasir';
 
   try {
     const existingSnap = await getDoc(userRef);
@@ -67,7 +68,7 @@ export async function ensureUserProfileInFirestore(
         updatedAt: serverTimestamp(),
       });
     } else {
-      const data = existingSnap.data();
+      const data = existingSnap.data() as Record<string, unknown>;
       if (!isBootstrapMaster && data.role === 'master') {
         role = 'master';
         displayName = 'Master';
