@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Download, FileDown, LogOut, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { Download, LogOut, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import type { TariffSettings, UserAccount } from '../types/app';
 import { canEditTariff } from '../utils/auth';
 import { calculateTicketCharge, formatRupiah } from '../utils/billing';
@@ -12,7 +12,6 @@ interface SettingsViewProps {
   nowMs: number;
   onSaveTariff: (next: TariffSettings) => void;
   onExportJsonBackup: () => void;
-  onDownloadGuidePdf: () => void;
   onImportJsonBackup: (rawJson: string) => void;
   onResetAllData: () => void;
   onLogout: () => void;
@@ -24,7 +23,6 @@ export function SettingsView({
   nowMs,
   onSaveTariff,
   onExportJsonBackup,
-  onDownloadGuidePdf,
   onImportJsonBackup,
   onResetAllData,
   onLogout,
@@ -242,15 +240,6 @@ export function SettingsView({
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={onDownloadGuidePdf}
-            className="min-h-[44px] px-4 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-sm font-semibold text-teal-800 inline-flex items-center gap-2 cursor-pointer"
-          >
-            <FileDown className="w-4 h-4" />
-            Unduh Presentasi &amp; Panduan (PDF)
-          </button>
-
           <button
             type="button"
             onClick={onExportJsonBackup}

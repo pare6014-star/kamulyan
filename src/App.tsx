@@ -39,7 +39,6 @@ import type {
 } from './types/app';
 import { canCancelRecord, canDeletePermanently, canEditTariff } from './utils/auth';
 import { DEFAULT_TARIFF, formatRupiah } from './utils/billing';
-import { downloadPresentationPdf } from './utils/downloadGuidePdf';
 
 const NAV_ITEMS: { id: ActiveTab; label: string; mobileLabel: string }[] = [
   { id: 'spots', label: 'Tiket Lapak', mobileLabel: 'Lapak' },
@@ -514,15 +513,6 @@ export default function App() {
     showToast('File cadangan JSON berhasil diunduh');
   };
 
-  const handleDownloadGuidePdf = async () => {
-    try {
-      await downloadPresentationPdf();
-      showToast('Presentasi PDF berhasil diunduh');
-    } catch {
-      showToast('Gagal mengunduh presentasi PDF. Silakan coba lagi.');
-    }
-  };
-
   const handleImportJsonBackup = async (rawJson: string) => {
     if (!currentUser || !canDeletePermanently(currentUser)) return;
     try {
@@ -734,7 +724,6 @@ export default function App() {
                 nowMs={nowMs}
                 onSaveTariff={handleSaveTariff}
                 onExportJsonBackup={handleExportJsonBackup}
-                onDownloadGuidePdf={() => void handleDownloadGuidePdf()}
                 onImportJsonBackup={handleImportJsonBackup}
                 onResetAllData={handleResetAllData}
                 onLogout={() => void handleLogout()}
