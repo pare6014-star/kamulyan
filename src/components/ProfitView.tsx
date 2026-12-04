@@ -4,8 +4,8 @@ import { buildTransactionsCsv } from '../repositories/storageRepository';
 import type { CashTransaction, UserAccount } from '../types/app';
 import { canCancelRecord, canDeletePermanently } from '../utils/auth';
 import {
-  calculateCapitalSummary,
   calculateDailySummary,
+  calculateModalBalance,
   calculateMonthlySummary,
   formatClockTime,
   formatDateShort,
@@ -70,8 +70,8 @@ export function ProfitView({
   );
 
   const activeSummary = periodMode === 'daily' ? dailySummary : monthlySummary;
-  const capitalSummary = useMemo(
-    () => calculateCapitalSummary(transactions),
+  const modalBalance = useMemo(
+    () => calculateModalBalance(transactions),
     [transactions]
   );
 
@@ -279,30 +279,30 @@ export function ProfitView({
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-slate-500">Saldo Modal (Tidak Reset)</p>
+            <p className="text-xs font-semibold text-slate-500">Saldo Modal</p>
             <span
               className={`text-xs font-bold ${
-                capitalSummary.totalBalance > 0 ? 'text-amber-700' : 'text-emerald-700'
+                modalBalance.balance >= 0 ? 'text-emerald-700' : 'text-amber-700'
               }`}
             >
-              {capitalSummary.totalBalance > 0 ? 'Belum Kembali' : 'Sudah Kembali'}
+              {modalBalance.balance >= 0 ? 'Modal Kembali' : 'Belum Kembali'}
             </span>
           </div>
           <p
-            data-testid="capital-balance-value"
+            data-testid="modal-balance-value"
             className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
-              capitalSummary.totalBalance > 0 ? 'text-amber-700' : 'text-emerald-700'
+              modalBalance.balance >= 0 ? 'text-emerald-700' : 'text-rose-700'
             }`}
           >
-            {formatRupiah(Math.abs(capitalSummary.totalBalance))}
+            {formatRupiah(modalBalance.balance)}
           </p>
           <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600 flex flex-wrap gap-x-2 gap-y-1 font-mono tabular-nums">
-            <span>Ikan {formatRupiah(capitalSummary.fishBalance)}</span>
+            <span>Masuk {formatRupiah(modalBalance.totalIncome)}</span>
             <span aria-hidden="true" className="text-slate-300">·</span>
-            <span>Warung {formatRupiah(capitalSummary.warungBalance)}</span>
+            <span>Keluar {formatRupiah(modalBalance.totalExpense)}</span>
           </div>
           <p className="mt-1.5 text-[11px] text-slate-500">
-            Total modal − penjualan, dihitung dari semua waktu.
+            Akumulasi pemasukan − pengeluaran. Penjualan menambah, modal &amp; biaya mengurangi.
           </p>
         </div>
       </section>

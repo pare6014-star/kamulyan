@@ -68,50 +68,29 @@ export function resolveCashReceived(rawInput: string, total: number): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export interface CapitalSummary {
-  fishCapital: number;
-  fishRecovered: number;
-  fishBalance: number;
-  warungCapital: number;
-  warungRecovered: number;
-  warungBalance: number;
-  totalBalance: number;
+export interface ModalBalance {
+  totalIncome: number;
+  totalExpense: number;
+  balance: number;
 }
 
-export function calculateCapitalSummary(transactions: CashTransaction[]): CapitalSummary {
-  let fishCapital = 0;
-  let fishRecovered = 0;
-  let warungCapital = 0;
-  let warungRecovered = 0;
+export function calculateModalBalance(transactions: CashTransaction[]): ModalBalance {
+  let totalIncome = 0;
+  let totalExpense = 0;
 
   for (const tx of transactions) {
     if (tx.status === 'cancelled') continue;
-    if (tx.type === 'expense') {
-      if (tx.category === 'modal_ikan') {
-        fishCapital += tx.amount;
-      } else if (tx.category === 'modal_warung') {
-        warungCapital += tx.amount;
-      }
+    if (tx.type === 'income') {
+      totalIncome += tx.amount;
     } else {
-      if (tx.category === 'jual_ikan') {
-        fishRecovered += tx.amount;
-      } else if (tx.category === 'warung') {
-        warungRecovered += tx.amount;
-      }
+      totalExpense += tx.amount;
     }
   }
 
-  const fishBalance = fishCapital - fishRecovered;
-  const warungBalance = warungCapital - warungRecovered;
-
   return {
-    fishCapital,
-    fishRecovered,
-    fishBalance,
-    warungCapital,
-    warungRecovered,
-    warungBalance,
-    totalBalance: fishBalance + warungBalance,
+    totalIncome,
+    totalExpense,
+    balance: totalIncome - totalExpense,
   };
 }
 
