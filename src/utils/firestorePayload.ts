@@ -4,6 +4,7 @@ import type {
   TariffSettings,
   TransactionCategory,
 } from '../types/app';
+import { DEFAULT_TARIFF } from './billing';
 
 // Synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const BLUEPRINT_LIMITS = {
@@ -183,6 +184,10 @@ export function sanitizeTariffPayload(
     hourlyRate: Math.max(0, Math.round(Number(tariff.hourlyRate) || 0)),
     minimumMinutes: Math.max(1, Number.isFinite(rawMin) ? Math.round(rawMin) : 60),
     roundingIntervalMinutes: Math.max(1, Number.isFinite(rawRound) ? Math.round(rawRound) : 30),
+    fishPricePerKg: Math.max(
+      0,
+      Math.round(Number(tariff.fishPricePerKg ?? DEFAULT_TARIFF.fishPricePerKg) || 0)
+    ),
     updatedBy: sanitizeOperatorLabel(tariff.updatedBy),
     updatedAt: sanitizeBoundedString(
       tariff.updatedAt || new Date().toISOString(),

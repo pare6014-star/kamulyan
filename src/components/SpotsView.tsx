@@ -27,6 +27,7 @@ import {
   TOTAL_SPOTS,
 } from '../utils/billing';
 import { BottomSheet } from './BottomSheet';
+import { CashPaymentFields } from './CashPaymentFields';
 import { PageBanner } from './PageBanner';
 
 interface SpotsViewProps {
@@ -67,6 +68,7 @@ export function SpotsView({
   const [moveTargetSpot, setMoveTargetSpot] = useState<number | ''>('');
   const [cancelReason, setCancelReason] = useState('');
   const [overrideFeeInput, setOverrideFeeInput] = useState('');
+  const [cashPaidInput, setCashPaidInput] = useState('');
 
   // Master-only delete confirmation
   const [deleteTargetSession, setDeleteTargetSession] = useState<SpotSession | null>(null);
@@ -122,6 +124,17 @@ export function SpotsView({
   const chargePreview = selectedActiveSession
     ? calculateTicketCharge(selectedActiveSession.startedAt, nowIso, tariff)
     : null;
+  const parsedOverrideFee = Number(overrideFeeInput.replace(/[^\d]/g, ''));
+  const effectiveFee =
+    chargePreview === null
+      ? 0
+      : currentUser.role === 'master' &&
+        overrideFeeInput.trim() !== '' &&
+        Number.isFinite(parsedOverrideFee)
+      ? parsedOverrideFee
+      : chargePreview.fee;
+  const cashPaid = Number(cashPaidInput.replace(/[^\d]/g, '')) || 0;
+  const isCashEnough = cashPaid >= effectiveFee;
 
   const openBuySheet = () => {
     setBuySheetOpen(true);
@@ -149,6 +162,7 @@ export function SpotsView({
     setMoveTargetSpot('');
     setCancelReason('');
     setOverrideFeeInput('');
+    setCashPaidInput('');
   };
 
   const closeOccupiedSheet = () => {
@@ -158,14 +172,8 @@ export function SpotsView({
 
   const handleCheckOutConfirm = () => {
     if (!selectedActiveSession || !chargePreview) return;
-    const parsedOverride = Number(overrideFeeInput.replace(/[^\d]/g, ''));
-    const finalFee =
-      currentUser.role === 'master' &&
-      overrideFeeInput.trim() !== '' &&
-      Number.isFinite(parsedOverride)
-        ? parsedOverride
-        : chargePreview.fee;
-    onCheckOut(selectedActiveSession.id, finalFee, chargePreview.billedMinutes);
+    if (!isCashEnough) return;
+    onCheckOut(selectedActiveSession.id, effectiveFee, chargePreview.billedMinutes);
     closeOccupiedSheet();
   };
 
@@ -584,7 +592,7 @@ export function SpotsView({
                 <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between">
                   <span className="text-sm font-bold text-slate-900">Total Bayar Tiket</span>
                   <span className="text-2xl font-bold font-mono tabular-nums text-teal-700">
-                    {formatRupiah(chargePreview.fee)}
+                    {formatRupiah(effectiveFee)}
                   </span>
                 </div>
               </div>
@@ -609,10 +617,18 @@ export function SpotsView({
                 </div>
               ) : null}
 
+              <CashPaymentFields
+                id="ticket-cash-paid"
+                total={effectiveFee}
+                value={cashPaidInput}
+                onChange={setCashPaidInput}
+              />
+
               <button
                 type="button"
                 onClick={handleCheckOutConfirm}
-                className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                disabled={!isCashEnough}
+                className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <CheckCircle2 className="w-5 h-5" />
                 Selesai &amp; Bayar Tiket

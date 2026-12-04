@@ -10,6 +10,7 @@ import {
   toLocalDateKey,
 } from '../utils/billing';
 import { BottomSheet } from './BottomSheet';
+import { CashPaymentFields } from './CashPaymentFields';
 import { PageBanner } from './PageBanner';
 
 type WarungMode = 'jualan' | 'modal';
@@ -38,6 +39,7 @@ export function WarungCashView({
 }: WarungCashViewProps) {
   const [mode, setMode] = useState<WarungMode>('jualan');
   const [amountInput, setAmountInput] = useState('');
+  const [cashPaidInput, setCashPaidInput] = useState('');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState('');
 
@@ -64,6 +66,7 @@ export function WarungCashView({
   }, [transactions, todayKey]);
 
   const parsedAmount = Number(amountInput.replace(/[^\d]/g, '')) || 0;
+  const cashPaid = Number(cashPaidInput.replace(/[^\d]/g, '')) || 0;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -73,6 +76,10 @@ export function WarungCashView({
     }
 
     if (mode === 'jualan') {
+      if (cashPaid < parsedAmount) {
+        setFormError('Uang diterima masih kurang dari total jualan.');
+        return;
+      }
       onAddTransaction({
         type: 'income',
         category: 'warung',
@@ -89,6 +96,7 @@ export function WarungCashView({
     }
 
     setAmountInput('');
+    setCashPaidInput('');
     setDescription('');
     setFormError('');
   };
@@ -187,6 +195,18 @@ export function WarungCashView({
               ) : null}
             </div>
 
+            {mode === 'jualan' ? (
+              <CashPaymentFields
+                id="warung-cash-paid"
+                total={parsedAmount}
+                value={cashPaidInput}
+                onChange={(value) => {
+                  setCashPaidInput(value);
+                  if (formError) setFormError('');
+                }}
+              />
+            ) : null}
+
             <div>
               <label
                 htmlFor="warung-description"
@@ -219,7 +239,8 @@ export function WarungCashView({
 
             <button
               type="submit"
-              className={`w-full min-h-[48px] rounded-xl text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              disabled={mode === 'jualan' && parsedAmount > 0 && cashPaid < parsedAmount}
+              className={`w-full min-h-[48px] rounded-xl text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 mode === 'modal'
                   ? 'bg-rose-700 hover:bg-rose-800'
                   : 'bg-teal-700 hover:bg-teal-800'

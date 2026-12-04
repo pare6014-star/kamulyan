@@ -62,6 +62,7 @@ export interface TariffSettings {
   hourlyRate: number;
   minimumMinutes: number;
   roundingIntervalMinutes: number;
+  fishPricePerKg: number;
   updatedBy: string;
   updatedAt: string;
 }
@@ -75,6 +76,8 @@ export interface DailyProfitSummary {
   totalIncome: number;
   fishExpense: number;
   warungExpense: number;
+  operationalExpense: number;
+  modalExpense: number;
   totalExpense: number;
   netProfit: number;
   activeCount: number;
@@ -90,6 +93,8 @@ export interface MonthlyProfitSummary {
   totalIncome: number;
   fishExpense: number;
   warungExpense: number;
+  operationalExpense: number;
+  modalExpense: number;
   totalExpense: number;
   netProfit: number;
   dailyBreakdown: DailyProfitSummary[];

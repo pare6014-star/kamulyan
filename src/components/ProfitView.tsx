@@ -4,6 +4,7 @@ import { buildTransactionsCsv } from '../repositories/storageRepository';
 import type { CashTransaction, UserAccount } from '../types/app';
 import { canCancelRecord, canDeletePermanently } from '../utils/auth';
 import {
+  calculateCapitalSummary,
   calculateDailySummary,
   calculateMonthlySummary,
   formatClockTime,
@@ -69,6 +70,10 @@ export function ProfitView({
   );
 
   const activeSummary = periodMode === 'daily' ? dailySummary : monthlySummary;
+  const capitalSummary = useMemo(
+    () => calculateCapitalSummary(transactions),
+    [transactions]
+  );
 
   const periodTransactions = useMemo(() => {
     return transactions
@@ -213,8 +218,8 @@ export function ProfitView({
         </p>
       </section>
 
-      {/* 3 Crystal Clear Financial Cards: Masuk, Keluar/Modal, Profit */}
-      <section aria-label="Ringkasan profit" className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      {/* 4 Financial Cards: Masuk, Operasional, Laba, Saldo Modal */}
+      <section aria-label="Ringkasan profit" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
           <p className="text-xs font-semibold text-slate-500">Total Uang Masuk</p>
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
@@ -232,21 +237,24 @@ export function ProfitView({
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
-          <p className="text-xs font-semibold text-slate-500">Total Uang Keluar / Modal</p>
+          <p className="text-xs font-semibold text-slate-500">Pengeluaran Operasional</p>
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-rose-700">
-            {formatRupiah(activeSummary.totalExpense)}
+            {formatRupiah(activeSummary.operationalExpense)}
           </p>
           <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600 flex flex-wrap gap-x-2 gap-y-1 font-mono tabular-nums">
             <span>Modal Ikan {formatRupiah(activeSummary.fishExpense)}</span>
             <span aria-hidden="true" className="text-slate-300">·</span>
             <span>Modal Warung {formatRupiah(activeSummary.warungExpense)}</span>
           </div>
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            Modal periode ini tidak mengurangi laba; masuk ke saldo modal.
+          </p>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-slate-500">
-              {periodMode === 'daily' ? 'Profit Bersih Harian' : 'Profit Bersih Bulanan'}
+              {periodMode === 'daily' ? 'Laba Harian' : 'Laba Bulanan'}
             </p>
             <span
               className={`text-xs font-bold ${
@@ -265,7 +273,36 @@ export function ProfitView({
             {formatRupiah(activeSummary.netProfit)}
           </p>
           <p className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-            Rumus: Uang Masuk − Uang Keluar / Modal
+            Rumus: Uang Masuk − Pengeluaran Operasional
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-slate-500">Saldo Modal (Tidak Reset)</p>
+            <span
+              className={`text-xs font-bold ${
+                capitalSummary.totalBalance > 0 ? 'text-amber-700' : 'text-emerald-700'
+              }`}
+            >
+              {capitalSummary.totalBalance > 0 ? 'Belum Kembali' : 'Sudah Kembali'}
+            </span>
+          </div>
+          <p
+            data-testid="capital-balance-value"
+            className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
+              capitalSummary.totalBalance > 0 ? 'text-amber-700' : 'text-emerald-700'
+            }`}
+          >
+            {formatRupiah(Math.abs(capitalSummary.totalBalance))}
+          </p>
+          <div className="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600 flex flex-wrap gap-x-2 gap-y-1 font-mono tabular-nums">
+            <span>Ikan {formatRupiah(capitalSummary.fishBalance)}</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>Warung {formatRupiah(capitalSummary.warungBalance)}</span>
+          </div>
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            Total modal − penjualan, dihitung dari semua waktu.
           </p>
         </div>
       </section>
@@ -286,13 +323,14 @@ export function ProfitView({
             </p>
           ) : (
             <div className="overflow-x-auto -mx-4 sm:mx-0">
-              <table className="w-full text-left border-collapse min-w-[460px]">
+              <table className="w-full text-left border-collapse min-w-[560px]">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
                     <th className="py-2.5 px-4 sm:px-3">Tanggal</th>
                     <th className="py-2.5 px-3 text-right">Uang Masuk</th>
-                    <th className="py-2.5 px-3 text-right">Keluar / Modal</th>
-                    <th className="py-2.5 px-4 sm:px-3 text-right">Profit</th>
+                    <th className="py-2.5 px-3 text-right">Operasional</th>
+                    <th className="py-2.5 px-3 text-right">Modal</th>
+                    <th className="py-2.5 px-4 sm:px-3 text-right">Laba</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
@@ -317,7 +355,10 @@ export function ProfitView({
                         {formatRupiah(day.totalIncome)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums text-rose-700">
-                        {formatRupiah(day.totalExpense)}
+                        {formatRupiah(day.operationalExpense)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-amber-700">
+                        {formatRupiah(day.modalExpense)}
                       </td>
                       <td
                         className={`py-2.5 px-4 sm:px-3 text-right font-bold font-mono tabular-nums ${

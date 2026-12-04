@@ -962,6 +962,7 @@ export default function App() {
                 currentUser={currentUser}
                 sessions={sessions}
                 transactions={transactions}
+                tariff={tariff}
                 nowMs={nowMs}
                 onAddTransaction={handleAddTransaction}
                 onCancelTransaction={handleCancelTransaction}

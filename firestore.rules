@@ -281,6 +281,7 @@ service cloud.firestore {
           'hourlyRate',
           'minimumMinutes',
           'roundingIntervalMinutes',
+          'fishPricePerKg',
           'updatedBy',
           'updatedAt',
           'serverUpdatedAt'
@@ -293,6 +294,8 @@ service cloud.firestore {
         && data.minimumMinutes >= 1
         && data.roundingIntervalMinutes is int
         && data.roundingIntervalMinutes >= 1
+        && (!data.keys().hasAll(['fishPricePerKg'])
+          || ((data.fishPricePerKg is int || data.fishPricePerKg is float) && data.fishPricePerKg >= 0))
         && isValidOperatorLabel(data.updatedBy)
         && data.updatedAt is string
         && data.updatedAt.size() >= 10
@@ -468,6 +471,7 @@ service cloud.firestore {
           'hourlyRate',
           'minimumMinutes',
           'roundingIntervalMinutes',
+          'fishPricePerKg',
           'updatedBy',
           'updatedAt',
           'serverUpdatedAt',

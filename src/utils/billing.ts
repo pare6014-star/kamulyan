@@ -12,6 +12,7 @@ export const DEFAULT_TARIFF: TariffSettings = {
   hourlyRate: 15000,
   minimumMinutes: 60,
   roundingIntervalMinutes: 30,
+  fishPricePerKg: 30000,
   updatedBy: 'Master',
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
@@ -47,6 +48,64 @@ export function calculateTicketCharge(
   };
 }
 
+export function calculateFishSaleAmount(weightKg: number, pricePerKg: number): number {
+  if (!Number.isFinite(weightKg) || weightKg <= 0 || !Number.isFinite(pricePerKg) || pricePerKg <= 0) {
+    return 0;
+  }
+  return Math.round(weightKg * pricePerKg);
+}
+
+export function calculateChange(total: number, paid: number): number {
+  return Math.round((Number.isFinite(paid) ? paid : 0) - (Number.isFinite(total) ? total : 0));
+}
+
+export interface CapitalSummary {
+  fishCapital: number;
+  fishRecovered: number;
+  fishBalance: number;
+  warungCapital: number;
+  warungRecovered: number;
+  warungBalance: number;
+  totalBalance: number;
+}
+
+export function calculateCapitalSummary(transactions: CashTransaction[]): CapitalSummary {
+  let fishCapital = 0;
+  let fishRecovered = 0;
+  let warungCapital = 0;
+  let warungRecovered = 0;
+
+  for (const tx of transactions) {
+    if (tx.status === 'cancelled') continue;
+    if (tx.type === 'expense') {
+      if (tx.category === 'modal_ikan') {
+        fishCapital += tx.amount;
+      } else if (tx.category === 'modal_warung') {
+        warungCapital += tx.amount;
+      }
+    } else {
+      if (tx.category === 'jual_ikan') {
+        fishRecovered += tx.amount;
+      } else if (tx.category === 'warung') {
+        warungRecovered += tx.amount;
+      }
+    }
+  }
+
+  const fishBalance = fishCapital - fishRecovered;
+  const warungBalance = warungCapital - warungRecovered;
+
+  return {
+    fishCapital,
+    fishRecovered,
+    fishBalance,
+    warungCapital,
+    warungRecovered,
+    warungBalance,
+    totalBalance: fishBalance + warungBalance,
+  };
+}
+
 export function toLocalDateKey(input: string | Date): string {
   const date = typeof input === 'string' ? new Date(input) : input;
   const year = date.getFullYear();
@@ -72,6 +131,7 @@ export function calculateDailySummary(
   let otherIncome = 0;
   let fishExpense = 0;
   let warungExpense = 0;
+  let operationalExpense = 0;
   let activeCount = 0;
   let cancelledCount = 0;
 
@@ -99,14 +159,17 @@ export function calculateDailySummary(
     } else {
       if (tx.category === 'modal_ikan') {
         fishExpense += tx.amount;
-      } else {
+      } else if (tx.category === 'modal_warung') {
         warungExpense += tx.amount;
+      } else {
+        operationalExpense += tx.amount;
       }
     }
   }
 
   const totalIncome = ticketIncome + fishIncome + warungIncome + otherIncome;
-  const totalExpense = fishExpense + warungExpense;
+  const modalExpense = fishExpense + warungExpense;
+  const totalExpense = modalExpense + operationalExpense;
   return {
     dateKey,
     ticketIncome,
@@ -116,8 +179,10 @@ export function calculateDailySummary(
     totalIncome,
     fishExpense,
     warungExpense,
+    operationalExpense,
+    modalExpense,
     totalExpense,
-    netProfit: totalIncome - totalExpense,
+    netProfit: totalIncome - operationalExpense,
     activeCount,
     cancelledCount,
   };
@@ -143,6 +208,7 @@ export function calculateMonthlySummary(
   let otherIncome = 0;
   let fishExpense = 0;
   let warungExpense = 0;
+  let operationalExpense = 0;
 
   for (const day of dailyBreakdown) {
     ticketIncome += day.ticketIncome;
@@ -151,10 +217,12 @@ export function calculateMonthlySummary(
     otherIncome += day.otherIncome;
     fishExpense += day.fishExpense;
     warungExpense += day.warungExpense;
+    operationalExpense += day.operationalExpense;
   }
 
   const totalIncome = ticketIncome + fishIncome + warungIncome + otherIncome;
-  const totalExpense = fishExpense + warungExpense;
+  const modalExpense = fishExpense + warungExpense;
+  const totalExpense = modalExpense + operationalExpense;
   return {
     monthKey,
     ticketIncome,
@@ -164,8 +232,10 @@ export function calculateMonthlySummary(
     totalIncome,
     fishExpense,
     warungExpense,
+    operationalExpense,
+    modalExpense,
     totalExpense,
-    netProfit: totalIncome - totalExpense,
+    netProfit: totalIncome - operationalExpense,
     dailyBreakdown,
   };
 }

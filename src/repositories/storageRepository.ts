@@ -83,6 +83,10 @@ export class LocalStorageRepository implements DataRepository {
         typeof parsed.roundingIntervalMinutes === 'number'
           ? parsed.roundingIntervalMinutes
           : DEFAULT_TARIFF.roundingIntervalMinutes,
+      fishPricePerKg:
+        typeof parsed.fishPricePerKg === 'number'
+          ? parsed.fishPricePerKg
+          : DEFAULT_TARIFF.fishPricePerKg,
       updatedBy: typeof parsed.updatedBy === 'string' ? parsed.updatedBy : DEFAULT_TARIFF.updatedBy,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : DEFAULT_TARIFF.updatedAt,
     };
@@ -146,7 +150,29 @@ export class LocalStorageRepository implements DataRepository {
 
     const tariff: TariffSettings =
       parsed.tariff && typeof parsed.tariff.hourlyRate === 'number'
-        ? parsed.tariff
+        ? {
+            hourlyRate: parsed.tariff.hourlyRate,
+            minimumMinutes:
+              typeof parsed.tariff.minimumMinutes === 'number'
+                ? parsed.tariff.minimumMinutes
+                : DEFAULT_TARIFF.minimumMinutes,
+            roundingIntervalMinutes:
+              typeof parsed.tariff.roundingIntervalMinutes === 'number'
+                ? parsed.tariff.roundingIntervalMinutes
+                : DEFAULT_TARIFF.roundingIntervalMinutes,
+            fishPricePerKg:
+              typeof parsed.tariff.fishPricePerKg === 'number'
+                ? parsed.tariff.fishPricePerKg
+                : DEFAULT_TARIFF.fishPricePerKg,
+            updatedBy:
+              typeof parsed.tariff.updatedBy === 'string'
+                ? parsed.tariff.updatedBy
+                : DEFAULT_TARIFF.updatedBy,
+            updatedAt:
+              typeof parsed.tariff.updatedAt === 'string'
+                ? parsed.tariff.updatedAt
+                : DEFAULT_TARIFF.updatedAt,
+          }
         : { ...DEFAULT_TARIFF };
 
     this.saveSessions(parsed.sessions);

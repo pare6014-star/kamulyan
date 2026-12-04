@@ -3,12 +3,14 @@ import { Ban, Fish, Plus, Search, Trash2 } from 'lucide-react';
 import type {
   CashTransaction,
   SpotSession,
+  TariffSettings,
   TransactionCategory,
   UserAccount,
 } from '../types/app';
 import { canCancelRecord, canDeletePermanently } from '../utils/auth';
 import {
   calculateDailySummary,
+  calculateFishSaleAmount,
   formatClockTime,
   formatRupiah,
   getCategoryLabel,
@@ -16,6 +18,7 @@ import {
   TOTAL_SPOTS,
 } from '../utils/billing';
 import { BottomSheet } from './BottomSheet';
+import { CashPaymentFields } from './CashPaymentFields';
 import { PageBanner } from './PageBanner';
 
 type FishMode = 'jual' | 'modal';
@@ -24,6 +27,7 @@ interface FishViewProps {
   currentUser: UserAccount;
   sessions: SpotSession[];
   transactions: CashTransaction[];
+  tariff: TariffSettings;
   nowMs: number;
   onAddTransaction: (payload: {
     type: 'income' | 'expense';
@@ -42,6 +46,7 @@ export function FishView({
   currentUser,
   sessions,
   transactions,
+  tariff,
   nowMs,
   onAddTransaction,
   onCancelTransaction,
@@ -51,6 +56,7 @@ export function FishView({
   const [weightInput, setWeightInput] = useState('');
   const [fishCountInput, setFishCountInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
+  const [cashPaidInput, setCashPaidInput] = useState('');
   const [description, setDescription] = useState('');
   const [selectedSpotNumber, setSelectedSpotNumber] = useState<number | null>(null);
   const [formError, setFormError] = useState('');
@@ -104,26 +110,39 @@ export function FishView({
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [transactions, todayKey]);
 
-  const parsedAmount = Number(amountInput.replace(/[^\d]/g, '')) || 0;
+  const parsedManualAmount = Number(amountInput.replace(/[^\d]/g, '')) || 0;
   const parsedWeight = Number(weightInput.replace(',', '.'));
   const validWeight = Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : null;
   const parsedFishCount = Number(fishCountInput.replace(/[^\d]/g, '')) || 0;
   const validFishCount = parsedFishCount > 0 ? parsedFishCount : null;
+  const saleAmount = calculateFishSaleAmount(validWeight ?? 0, tariff.fishPricePerKg);
+  const cashPaid = Number(cashPaidInput.replace(/[^\d]/g, '')) || 0;
+  const isCashEnough = cashPaid >= saleAmount;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (parsedAmount <= 0) {
-      setFormError('Masukkan harga / nominal uang lebih dari Rp 0.');
-      return;
-    }
 
     if (mode === 'jual') {
       if (!validWeight) {
         setFormError('Masukkan berat ikan dalam kg (contoh: 1.5).');
         return;
       }
+      if (tariff.fishPricePerKg <= 0) {
+        setFormError('Harga ikan per kg belum diatur Master. Atur di tab Akun & Tarif.');
+        return;
+      }
+      if (saleAmount <= 0) {
+        setFormError('Nominal jual ikan tidak valid.');
+        return;
+      }
+      if (!isCashEnough) {
+        setFormError('Uang diterima masih kurang dari total jual ikan.');
+        return;
+      }
 
-      const parts = [`Jual Ikan ${validWeight} kg`];
+      const parts = [
+        `Jual Ikan ${validWeight} kg × ${formatRupiah(tariff.fishPricePerKg)}/kg`,
+      ];
       if (selectedSpotNumber !== null) {
         parts.push(`Lapak #${selectedSpotNumber}`);
       }
@@ -134,7 +153,7 @@ export function FishView({
       onAddTransaction({
         type: 'income',
         category: 'jual_ikan',
-        amount: parsedAmount,
+        amount: saleAmount,
         weightKg: validWeight,
         fishCount: null,
         spotNumber: selectedSpotNumber,
@@ -145,6 +164,10 @@ export function FishView({
         setFormError('Masukkan jumlah ikan dalam ekor (contoh: 50).');
         return;
       }
+      if (parsedManualAmount <= 0) {
+        setFormError('Masukkan nominal modal lebih dari Rp 0.');
+        return;
+      }
 
       const baseDesc = description.trim() || 'Modal Beli Ikan';
       const fullDesc = `${baseDesc} (${validFishCount} ekor)`;
@@ -152,7 +175,7 @@ export function FishView({
       onAddTransaction({
         type: 'expense',
         category: 'modal_ikan',
-        amount: parsedAmount,
+        amount: parsedManualAmount,
         weightKg: null,
         fishCount: validFishCount,
         spotNumber: null,
@@ -163,6 +186,7 @@ export function FishView({
     setWeightInput('');
     setFishCountInput('');
     setAmountInput('');
+    setCashPaidInput('');
     setDescription('');
     setSelectedSpotNumber(null);
     setFormError('');
@@ -315,36 +339,74 @@ export function FishView({
               </div>
             )}
 
-            <div>
-              <label
-                htmlFor="fish-price"
-                className="block text-sm font-semibold text-slate-700 mb-1.5"
-              >
-                {mode === 'jual' ? 'Harga Jual Ikan (Rp)' : 'Nominal Modal Beli Ikan (Rp)'}
-              </label>
-              <input
-                id="fish-price"
-                type="text"
-                inputMode="numeric"
-                value={amountInput}
-                onChange={(e) => {
-                  setAmountInput(e.target.value.replace(/[^\d]/g, ''));
-                  if (formError) setFormError('');
-                }}
-                placeholder="Ketik nominal harga"
-                className="w-full min-h-[52px] px-4 rounded-xl border border-slate-300 bg-white text-xl font-bold font-mono tabular-nums text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:border-teal-700"
-              />
-              {parsedAmount > 0 ? (
-                <p className="mt-1 text-xs font-mono tabular-nums text-slate-500">
-                  Terbaca: {formatRupiah(parsedAmount)}
-                  {mode === 'jual' && validWeight
-                    ? ` (${formatRupiah(Math.round(parsedAmount / validWeight))}/kg)`
-                    : mode === 'modal' && validFishCount
-                    ? ` (${formatRupiah(Math.round(parsedAmount / validFishCount))}/ekor)`
-                    : ''}
-                </p>
-              ) : null}
-            </div>
+            {mode === 'jual' ? (
+              <>
+                <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 space-y-2">
+                  <div className="flex items-center justify-between text-sm text-teal-900">
+                    <span>Harga Ikan</span>
+                    <span className="font-semibold font-mono tabular-nums">
+                      {formatRupiah(tariff.fishPricePerKg)}/kg
+                    </span>
+                  </div>
+                  <div className="pt-2 border-t border-teal-200 flex items-center justify-between">
+                    <span className="text-sm font-bold text-teal-950">
+                      Total {validWeight ? `${validWeight} kg` : ''}
+                    </span>
+                    <span className="text-xl font-bold font-mono tabular-nums text-teal-800">
+                      {formatRupiah(saleAmount)}
+                    </span>
+                  </div>
+                  {tariff.fishPricePerKg <= 0 ? (
+                    <p className="text-xs font-semibold text-rose-700">
+                      Harga ikan belum diatur. Minta Master mengisi di tab Akun &amp; Tarif.
+                    </p>
+                  ) : !validWeight ? (
+                    <p className="text-xs text-teal-800">
+                      Masukkan berat ikan untuk menghitung nominal otomatis.
+                    </p>
+                  ) : null}
+                </div>
+
+                <CashPaymentFields
+                  id="fish-cash-paid"
+                  total={saleAmount}
+                  value={cashPaidInput}
+                  onChange={(value) => {
+                    setCashPaidInput(value);
+                    if (formError) setFormError('');
+                  }}
+                />
+              </>
+            ) : (
+              <div>
+                <label
+                  htmlFor="fish-price"
+                  className="block text-sm font-semibold text-slate-700 mb-1.5"
+                >
+                  Nominal Modal Beli Ikan (Rp)
+                </label>
+                <input
+                  id="fish-price"
+                  type="text"
+                  inputMode="numeric"
+                  value={amountInput}
+                  onChange={(e) => {
+                    setAmountInput(e.target.value.replace(/[^\d]/g, ''));
+                    if (formError) setFormError('');
+                  }}
+                  placeholder="Ketik nominal modal"
+                  className="w-full min-h-[52px] px-4 rounded-xl border border-slate-300 bg-white text-xl font-bold font-mono tabular-nums text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:border-teal-700"
+                />
+                {parsedManualAmount > 0 ? (
+                  <p className="mt-1 text-xs font-mono tabular-nums text-slate-500">
+                    Terbaca: {formatRupiah(parsedManualAmount)}
+                    {validFishCount
+                      ? ` (${formatRupiah(Math.round(parsedManualAmount / validFishCount))}/ekor)`
+                      : ''}
+                  </p>
+                ) : null}
+              </div>
+            )}
 
             <div>
               <label
@@ -376,7 +438,8 @@ export function FishView({
 
             <button
               type="submit"
-              className={`w-full min-h-[48px] rounded-xl text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              disabled={mode === 'jual' && saleAmount > 0 && !isCashEnough}
+              className={`w-full min-h-[48px] rounded-xl text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 mode === 'modal'
                   ? 'bg-rose-700 hover:bg-rose-800'
                   : 'bg-teal-700 hover:bg-teal-800'

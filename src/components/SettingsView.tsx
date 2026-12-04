@@ -67,6 +67,7 @@ export function SettingsView({
   const [hourlyRateInput, setHourlyRateInput] = useState(String(tariff.hourlyRate));
   const [minMinutesInput, setMinMinutesInput] = useState(String(tariff.minimumMinutes));
   const [roundingInput, setRoundingInput] = useState(String(tariff.roundingIntervalMinutes));
+  const [fishPriceInput, setFishPriceInput] = useState(String(tariff.fishPricePerKg));
   const [tariffError, setTariffError] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [manualUidInput, setManualUidInput] = useState('');
@@ -78,12 +79,19 @@ export function SettingsView({
     setHourlyRateInput(String(tariff.hourlyRate));
     setMinMinutesInput(String(tariff.minimumMinutes));
     setRoundingInput(String(tariff.roundingIntervalMinutes));
-  }, [tariff.hourlyRate, tariff.minimumMinutes, tariff.roundingIntervalMinutes]);
+    setFishPriceInput(String(tariff.fishPricePerKg));
+  }, [
+    tariff.hourlyRate,
+    tariff.minimumMinutes,
+    tariff.roundingIntervalMinutes,
+    tariff.fishPricePerKg,
+  ]);
 
   const previewTariff: TariffSettings = {
     hourlyRate: Math.max(0, Number(hourlyRateInput) || 0),
     minimumMinutes: Math.max(1, Number(minMinutesInput) || 60),
     roundingIntervalMinutes: Math.max(1, Number(roundingInput) || 30),
+    fishPricePerKg: Math.max(0, Number(fishPriceInput) || 0),
     updatedBy: currentUser.displayName,
     updatedAt: new Date().toISOString(),
   };
@@ -101,6 +109,7 @@ export function SettingsView({
     const rate = Number(hourlyRateInput);
     const minM = Number(minMinutesInput);
     const roundM = Number(roundingInput);
+    const fishPrice = Number(fishPriceInput);
 
     if (!Number.isFinite(rate) || rate < 0) {
       setTariffError('Tarif per jam tidak valid.');
@@ -114,12 +123,17 @@ export function SettingsView({
       setTariffError('Interval pembulatan harus minimal 1 menit.');
       return;
     }
+    if (!Number.isFinite(fishPrice) || fishPrice < 1) {
+      setTariffError('Harga ikan per kg harus lebih dari Rp 0.');
+      return;
+    }
 
     setTariffError('');
     onSaveTariff({
       hourlyRate: Math.round(rate),
       minimumMinutes: Math.round(minM),
       roundingIntervalMinutes: Math.round(roundM),
+      fishPricePerKg: Math.round(fishPrice),
       updatedBy: currentUser.displayName,
       updatedAt: new Date().toISOString(),
     });
@@ -367,17 +381,17 @@ export function SettingsView({
       <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
         <div>
           <h3 className="text-base font-bold text-slate-900">
-            Pengaturan Tarif Tiket Durasi
+            Pengaturan Tarif &amp; Harga Ikan
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             {isMaster
-              ? 'Atur tarif per jam untuk perhitungan otomatis saat pemancing selesai'
-              : 'Hanya Master (admin1) yang dapat mengubah tarif tiket'}
+              ? 'Atur tarif tiket per jam dan harga ikan per kg untuk perhitungan otomatis'
+              : 'Hanya Master (admin1) yang dapat mengubah tarif tiket dan harga ikan'}
           </p>
         </div>
 
         <form onSubmit={handleTariffSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label
                 htmlFor="tariff-hourly"
@@ -433,12 +447,37 @@ export function SettingsView({
                 <option value="60">Per 60 menit (1 jam)</option>
               </select>
             </div>
+
+            <div>
+              <label
+                htmlFor="fish-price-per-kg"
+                className="block text-sm font-semibold text-slate-700 mb-1.5"
+              >
+                Harga Ikan per kg (Rp)
+              </label>
+              <input
+                id="fish-price-per-kg"
+                type="text"
+                inputMode="numeric"
+                disabled={!isMaster}
+                value={fishPriceInput}
+                onChange={(e) => setFishPriceInput(e.target.value.replace(/[^\d]/g, ''))}
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white disabled:bg-slate-50 disabled:text-slate-500 text-base font-mono tabular-nums text-slate-900 focus:outline-none focus:border-teal-700"
+              />
+            </div>
           </div>
 
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs sm:text-sm text-slate-700 flex flex-wrap items-center justify-between gap-2">
             <span>Simulasi mancing 1 jam 20 menit:</span>
             <span className="font-bold font-mono tabular-nums text-teal-700">
               Ditagih {sample80Min.billedMinutes} menit = {formatRupiah(sample80Min.fee)}
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs sm:text-sm text-slate-700 flex flex-wrap items-center justify-between gap-2">
+            <span>Simulasi jual ikan 1 kg:</span>
+            <span className="font-bold font-mono tabular-nums text-teal-700">
+              {formatRupiah(previewTariff.fishPricePerKg)}
             </span>
           </div>
 

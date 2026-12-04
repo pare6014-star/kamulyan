@@ -95,6 +95,7 @@ test('sanitizeTariffPayload enforces minimum bounds', () => {
       hourlyRate: -500,
       minimumMinutes: 0,
       roundingIntervalMinutes: 0,
+      fishPricePerKg: -100,
       updatedBy: 'Master',
       updatedAt: '2026-12-03T08:00:00.000Z',
     },
@@ -104,6 +105,7 @@ test('sanitizeTariffPayload enforces minimum bounds', () => {
   assert.equal(sanitized.hourlyRate, 0);
   assert.equal(sanitized.minimumMinutes, 1);
   assert.equal(sanitized.roundingIntervalMinutes, 1);
+  assert.equal(sanitized.fishPricePerKg, 0);
 });
 
 test('sanitizeTeamAccessPayload deduplicates and bounds operatorUids', () => {

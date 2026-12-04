@@ -384,6 +384,10 @@ export function subscribeTariffSettings(
           typeof data.roundingIntervalMinutes === 'number'
             ? data.roundingIntervalMinutes
             : DEFAULT_TARIFF.roundingIntervalMinutes,
+        fishPricePerKg:
+          typeof data.fishPricePerKg === 'number'
+            ? data.fishPricePerKg
+            : DEFAULT_TARIFF.fishPricePerKg,
         updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : DEFAULT_TARIFF.updatedBy,
         updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : DEFAULT_TARIFF.updatedAt,
       });
@@ -556,6 +560,7 @@ export async function saveTariffSettingsInFirestore(
         hourlyRate: payload.hourlyRate,
         minimumMinutes: payload.minimumMinutes,
         roundingIntervalMinutes: payload.roundingIntervalMinutes,
+        fishPricePerKg: payload.fishPricePerKg,
         updatedBy: payload.updatedBy,
         updatedAt: payload.updatedAt,
         sharedUids: payload.sharedUids,
