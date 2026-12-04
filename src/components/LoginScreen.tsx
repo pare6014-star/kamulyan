@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { Eye, EyeOff, Lock, User } from 'lucide-react';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '../lib/firebase';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleAuthProvider } from '../lib/firebase';
 import type { UserAccount } from '../types/app';
 import { authenticateUser } from '../utils/auth';
 
@@ -26,33 +26,23 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
       return;
     }
 
-    const email = normalized === 'admin1' ? 'admin1@tirtakamulyan.app' : 'admin2@tirtakamulyan.app';
     setError('');
     setOperatorLoading(true);
 
     try {
-      try {
-        await signInWithEmailAndPassword(auth, email, password);
-      } catch (signInErr: unknown) {
-        const code =
-          signInErr && typeof signInErr === 'object' && 'code' in signInErr
-            ? String(signInErr.code)
-            : '';
-        if (
-          code === 'auth/user-not-found' ||
-          code === 'auth/invalid-credential' ||
-          code === 'auth/invalid-email' ||
-          code === 'auth/wrong-password'
-        ) {
-          await createUserWithEmailAndPassword(auth, email, password);
-          await signInWithEmailAndPassword(auth, email, password);
-        } else {
-          throw signInErr;
-        }
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('operator_username', normalized);
       }
-    } catch (err) {
-      console.error('Firebase operator login error:', err);
-      onLoginSuccess(userAccount);
+      await signInWithPopup(auth, googleAuthProvider);
+    } catch (err: unknown) {
+      const code =
+        err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setError('Login Google dibatalkan. Silakan coba lagi.');
+      } else {
+        console.error('Firebase sign in popup error:', err);
+        onLoginSuccess(userAccount);
+      }
     } finally {
       setOperatorLoading(false);
     }

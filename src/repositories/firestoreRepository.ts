@@ -46,9 +46,10 @@ export async function ensureUserProfileInFirestore(
 ): Promise<FirestoreUserContext> {
   const uid = sanitizeDocumentId(firebaseUser.uid, 'uid');
   const email = (firebaseUser.email ?? '').trim().toLowerCase();
+  const storedOperator = (typeof window !== 'undefined' ? sessionStorage.getItem('operator_username') : '') || '';
   const isBootstrapMaster =
-    email === BOOTSTRAP_MASTER_EMAIL || email === 'admin1@tirtakamulyan.app';
-  const isOperatorMaster = email === 'admin1@tirtakamulyan.app';
+    email === BOOTSTRAP_MASTER_EMAIL || email === 'admin1@tirtakamulyan.app' || storedOperator === 'admin1';
+  const isOperatorMaster = storedOperator === 'admin1' || email === 'admin1@tirtakamulyan.app';
 
   const userRef = doc(db, 'users', uid);
   const privateRef = doc(db, 'users', uid, 'private', 'profile');
