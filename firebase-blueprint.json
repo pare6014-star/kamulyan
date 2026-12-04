@@ -333,6 +333,42 @@
         "updatedAt",
         "serverUpdatedAt"
       ]
+    },
+    "TeamAccess": {
+      "title": "TeamAccess",
+      "description": "Non-PII directory of authorized operator UIDs for cross-device venue sync.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "operatorUids": {
+          "type": "array",
+          "description": "Bounded list of authorized operator UIDs (max 10)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "serverUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "operatorUids",
+        "updatedBy",
+        "updatedAt",
+        "serverUpdatedAt"
+      ]
     }
   },
   "firestore": {
@@ -347,6 +383,10 @@
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Trusted Master administrator directory."
+    },
+    "/team_access/{docId}": {
+      "schema": { "$ref": "#/entities/TeamAccess" },
+      "description": "Authorized cross-device operator UID list managed by Master."
     },
     "/spot_sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/SpotSession" },

@@ -12,6 +12,7 @@ const STORAGE_KEYS = {
   transactions: 'tk_cash_transactions_v1',
   tariff: 'tk_tariff_settings_v1',
   currentUser: 'tk_active_user_v1',
+  explicitLocalMode: 'tk_explicit_local_mode_v1',
 } as const;
 
 export interface DataRepository {
@@ -23,6 +24,8 @@ export interface DataRepository {
   saveTariff(tariff: TariffSettings): void;
   loadCurrentUser(): UserAccount | null;
   saveCurrentUser(user: UserAccount | null): void;
+  isExplicitLocalMode(): boolean;
+  setExplicitLocalMode(enabled: boolean): void;
   exportBackup(): AppBackupData;
   importBackup(rawJson: string): AppBackupData;
   clearAllData(): void;
@@ -103,6 +106,26 @@ export class LocalStorageRepository implements DataRepository {
       return;
     }
     safeWriteJson(STORAGE_KEYS.currentUser, user);
+  }
+
+  isExplicitLocalMode(): boolean {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.explicitLocalMode) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  setExplicitLocalMode(enabled: boolean): void {
+    try {
+      if (enabled) {
+        localStorage.setItem(STORAGE_KEYS.explicitLocalMode, 'true');
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.explicitLocalMode);
+      }
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   exportBackup(): AppBackupData {

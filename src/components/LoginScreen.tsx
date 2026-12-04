@@ -1,21 +1,22 @@
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { Eye, EyeOff, Lock, User } from 'lucide-react';
+import { Cloud, Eye, EyeOff, Lock, User, WifiOff } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
 import type { UserAccount } from '../types/app';
 import { authenticateUser } from '../utils/auth';
 
 interface LoginScreenProps {
-  onLoginSuccess: (user: UserAccount) => void;
+  onLocalLoginSuccess: (user: UserAccount) => void;
 }
 
-export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
+export function LoginScreen({ onLocalLoginSuccess }: LoginScreenProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [operatorLoading, setOperatorLoading] = useState(false);
+  const [pendingOfflineAccount, setPendingOfflineAccount] = useState<UserAccount | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -23,10 +24,12 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     const userAccount = authenticateUser(username, password);
     if (!userAccount) {
       setError('Username atau password tidak sesuai. Periksa kembali lalu coba lagi.');
+      setPendingOfflineAccount(null);
       return;
     }
 
     setError('');
+    setPendingOfflineAccount(null);
     setOperatorLoading(true);
 
     try {
@@ -37,12 +40,24 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
     } catch (err: unknown) {
       const code =
         err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+      console.error('Firebase sign in popup error:', err);
+
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('Login Google dibatalkan. Silakan coba lagi.');
+        setError('Login Google dibatalkan. Silakan login Google agar data tersinkron ke semua perangkat.');
+      } else if (code === 'auth/popup-blocked') {
+        setError(
+          'Popup login Google diblokir browser. Izinkan popup di browser HP/laptop Anda lalu coba lagi agar data tersinkron Cloud.'
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        setError(
+          'Domain ini belum diizinkan di Firebase Authentication. Hubungi pemilik project untuk menambahkan domain ke Authorized Domains.'
+        );
       } else {
-        console.error('Firebase sign in popup error:', err);
-        onLoginSuccess(userAccount);
+        setError(
+          'Login Cloud Firebase gagal. Periksa koneksi internet atau izin popup browser Anda, lalu coba lagi.'
+        );
       }
+      setPendingOfflineAccount(userAccount);
     } finally {
       setOperatorLoading(false);
     }
@@ -98,10 +113,13 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
         </div>
 
         <div className="p-6 sm:p-7 space-y-5">
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Selamat datang kembali. Masuk untuk mulai mencatat lapak mancing, penjualan ikan,
-            warung, dan laporan profit secara tersinkron.
-          </p>
+          <div className="rounded-xl bg-teal-50/70 border border-teal-200/80 px-3.5 py-2.5 flex items-start gap-2.5">
+            <Cloud className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+            <p className="text-xs text-teal-900 leading-relaxed">
+              Setelah isi username &amp; password, pilih akun Google yang sama di semua perangkat
+              agar data lapak, warung, ikan &amp; profit otomatis tersinkron.
+            </p>
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
@@ -121,6 +139,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                   onChange={(e) => {
                     setUsername(e.target.value);
                     if (error) setError('');
+                    if (pendingOfflineAccount) setPendingOfflineAccount(null);
                   }}
                   placeholder="Masukkan username"
                   className="w-full min-h-[48px] pl-10 pr-4 rounded-xl border border-slate-300 bg-white text-slate-900 text-base placeholder:text-slate-400 focus:outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-700/15"
@@ -145,6 +164,7 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
                   onChange={(e) => {
                     setPassword(e.target.value);
                     if (error) setError('');
+                    if (pendingOfflineAccount) setPendingOfflineAccount(null);
                   }}
                   placeholder="Masukkan password"
                   className="w-full min-h-[48px] pl-10 pr-12 rounded-xl border border-slate-300 bg-white text-slate-900 text-base placeholder:text-slate-400 focus:outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-700/15"
@@ -163,9 +183,9 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
             {error ? (
               <div
                 role="alert"
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800 space-y-2"
               >
-                {error}
+                <p>{error}</p>
               </div>
             ) : null}
 
@@ -175,8 +195,19 @@ export function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
               disabled={operatorLoading}
               className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white font-semibold text-base transition-colors cursor-pointer"
             >
-              {operatorLoading ? 'Menghubungkan ke Cloud...' : 'Masuk ke Kasir'}
+              {operatorLoading ? 'Menghubungkan ke Cloud...' : 'Masuk & Sinkron Cloud'}
             </motion.button>
+
+            {pendingOfflineAccount ? (
+              <button
+                type="button"
+                onClick={() => onLocalLoginSuccess(pendingOfflineAccount)}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs sm:text-sm leading-snug text-center inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <WifiOff className="w-4 h-4 shrink-0" />
+                <span>Lanjutkan Mode Lokal (Hanya di Perangkat Ini)</span>
+              </button>
+            ) : null}
           </form>
         </div>
       </motion.div>

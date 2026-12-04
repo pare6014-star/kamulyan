@@ -2,12 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BLUEPRINT_LIMITS,
+  BOOTSTRAP_MASTER_EMAIL,
   clampSpotNumber,
   sanitizeCashTransactionPayload,
   sanitizeDocumentId,
   sanitizeSpotSessionPayload,
   sanitizeTariffPayload,
+  sanitizeTeamAccessPayload,
 } from './firestorePayload';
+
+test('BOOTSTRAP_MASTER_EMAIL matches owner account', () => {
+  assert.equal(BOOTSTRAP_MASTER_EMAIL, 'nglaraskamulyan@gmail.com');
+});
 
 test('sanitizeDocumentId strips disallowed chars and enforces max length', () => {
   assert.equal(sanitizeDocumentId('ses_abc-123!@#'), 'ses_abc-123___');
@@ -98,4 +104,16 @@ test('sanitizeTariffPayload enforces minimum bounds', () => {
   assert.equal(sanitized.hourlyRate, 0);
   assert.equal(sanitized.minimumMinutes, 1);
   assert.equal(sanitized.roundingIntervalMinutes, 1);
+});
+
+test('sanitizeTeamAccessPayload deduplicates and bounds operatorUids', () => {
+  const sanitized = sanitizeTeamAccessPayload(
+    'uid_master',
+    ['uid_kasir_1', 'uid_master', 'uid_kasir_2', 'invalid id!'],
+    'Master'
+  );
+
+  assert.equal(sanitized.ownerUid, 'uid_master');
+  assert.deepEqual(sanitized.operatorUids, ['uid_master', 'uid_kasir_1', 'uid_kasir_2']);
+  assert.equal(sanitized.updatedBy, 'Master');
 });

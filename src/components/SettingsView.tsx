@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Download, LogOut, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import {
+  Check,
+  Cloud,
+  CloudUpload,
+  Copy,
+  Download,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  UserPlus,
+  WifiOff,
+} from 'lucide-react';
+import type { RegisteredOperator } from '../repositories/firestoreRepository';
 import type { TariffSettings, UserAccount } from '../types/app';
 import { canEditTariff } from '../utils/auth';
 import { calculateTicketCharge, formatRupiah } from '../utils/billing';
@@ -8,9 +22,20 @@ import { PageBanner } from './PageBanner';
 
 interface SettingsViewProps {
   currentUser: UserAccount;
+  isCloudConnected: boolean;
+  isBootstrapMaster: boolean;
+  cloudEmail: string | null;
+  teamOperatorUids: string[];
+  registeredOperators: RegisteredOperator[];
+  localUnsyncedCount: number;
+  isSyncingTeam: boolean;
+  isUploadingLocalData: boolean;
   tariff: TariffSettings;
   nowMs: number;
   onSaveTariff: (next: TariffSettings) => void;
+  onSyncTeamOperators: (nextUids: string[]) => Promise<void>;
+  onUploadLocalDataToCloud: () => Promise<void>;
+  onReconnectCloud: () => void;
   onExportJsonBackup: () => void;
   onImportJsonBackup: (rawJson: string) => void;
   onResetAllData: () => void;
@@ -19,9 +44,20 @@ interface SettingsViewProps {
 
 export function SettingsView({
   currentUser,
+  isCloudConnected,
+  isBootstrapMaster,
+  cloudEmail,
+  teamOperatorUids,
+  registeredOperators,
+  localUnsyncedCount,
+  isSyncingTeam,
+  isUploadingLocalData,
   tariff,
   nowMs,
   onSaveTariff,
+  onSyncTeamOperators,
+  onUploadLocalDataToCloud,
+  onReconnectCloud,
   onExportJsonBackup,
   onImportJsonBackup,
   onResetAllData,
@@ -33,6 +69,8 @@ export function SettingsView({
   const [roundingInput, setRoundingInput] = useState(String(tariff.roundingIntervalMinutes));
   const [tariffError, setTariffError] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [manualUidInput, setManualUidInput] = useState('');
+  const [copiedUid, setCopiedUid] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -95,6 +133,35 @@ export function SettingsView({
     e.target.value = '';
   };
 
+  const handleCopyUid = async () => {
+    try {
+      await navigator.clipboard.writeText(currentUser.id);
+      setCopiedUid(true);
+      window.setTimeout(() => setCopiedUid(false), 2000);
+    } catch {
+      // Clipboard fallback ignored
+    }
+  };
+
+  const handleAddManualUid = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = manualUidInput.trim();
+    if (!trimmed) return;
+    const next = Array.from(new Set([...teamOperatorUids, trimmed]));
+    await onSyncTeamOperators(next);
+    setManualUidInput('');
+  };
+
+  const handleToggleOperatorUid = async (targetUid: string) => {
+    const exists = teamOperatorUids.includes(targetUid);
+    const next = exists
+      ? teamOperatorUids.filter((u) => u !== targetUid)
+      : [...teamOperatorUids, targetUid];
+    await onSyncTeamOperators(next);
+  };
+
+  const otherOperators = registeredOperators.filter((op) => op.uid !== currentUser.id);
+
   return (
     <div className="space-y-4">
       <PageBanner variant="settings" operatorName={currentUser.displayName} nowMs={nowMs} />
@@ -111,7 +178,7 @@ export function SettingsView({
                 Operator Aktif: {currentUser.displayName}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Username <span className="font-mono">{currentUser.username}</span>
+                Akun <span className="font-mono">{cloudEmail || currentUser.username}</span>
                 <span aria-hidden="true"> · </span>
                 {isMaster
                   ? 'Akses penuh (Catat, Batalkan, Hapus Permanen & Atur Tarif)'
@@ -129,6 +196,171 @@ export function SettingsView({
           <LogOut className="w-4 h-4" />
           Keluar / Ganti Akun
         </button>
+      </section>
+
+      {/* Cloud Sync & Multi-Device Status */}
+      <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+        {isCloudConnected ? (
+          <>
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                <Cloud className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-bold text-slate-900">
+                  Sinkronisasi Cloud Firebase Aktif
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                  Login dengan akun Google yang sama (<span className="font-semibold">{cloudEmail}</span>)
+                  di HP atau laptop lain untuk melihat dan mencatat data lapak, ikan, warung, dan
+                  profit yang sama secara real-time.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-slate-600">
+                ID Perangkat / UID:{' '}
+                <span className="font-mono font-semibold text-slate-900 break-all">
+                  {currentUser.id}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyUid()}
+                className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {copiedUid ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedUid ? 'Tersalin' : 'Salin UID'}
+              </button>
+            </div>
+
+            {localUnsyncedCount > 0 ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 space-y-2.5">
+                <p className="text-xs sm:text-sm font-semibold text-amber-900">
+                  Ditemukan {localUnsyncedCount} catatan dari Mode Lokal di perangkat ini.
+                </p>
+                <p className="text-xs text-amber-800 leading-relaxed">
+                  Unggah data lokal tersebut ke Cloud Firebase agar langsung muncul di semua perangkat lain.
+                </p>
+                <button
+                  type="button"
+                  disabled={isUploadingLocalData}
+                  onClick={() => void onUploadLocalDataToCloud()}
+                  className="min-h-[44px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white font-semibold text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <CloudUpload className="w-4 h-4" />
+                  {isUploadingLocalData ? 'Mengunggah ke Cloud...' : 'Unggah Data Lokal ke Cloud'}
+                </button>
+              </div>
+            ) : null}
+
+            {isBootstrapMaster ? (
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">
+                      Perangkat Kasir dengan Akun Google Berbeda
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Jika HP kasir login pakai akun Google berbeda, tambahkan UID-nya agar ikut tersinkron.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSyncingTeam}
+                    onClick={() => void onSyncTeamOperators(teamOperatorUids)}
+                    className="min-h-[38px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingTeam ? 'animate-spin' : ''}`} />
+                    Sinkronkan Ulang
+                  </button>
+                </div>
+
+                {otherOperators.length > 0 ? (
+                  <div className="space-y-2">
+                    {otherOperators.map((op) => {
+                      const isLinked = teamOperatorUids.includes(op.uid);
+                      return (
+                        <div
+                          key={op.uid}
+                          className="rounded-xl border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-900">
+                              {op.displayName} ({op.role})
+                            </p>
+                            <p className="text-[11px] font-mono text-slate-500 truncate">
+                              {op.uid}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isSyncingTeam}
+                            onClick={() => void handleToggleOperatorUid(op.uid)}
+                            className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                              isLinked
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                                : 'bg-teal-700 text-white hover:bg-teal-800'
+                            }`}
+                          >
+                            {isLinked ? 'Tersinkron' : 'Izinkan Sync'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                <form onSubmit={(e) => void handleAddManualUid(e)} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={manualUidInput}
+                    onChange={(e) => setManualUidInput(e.target.value)}
+                    placeholder="Tempel UID perangkat kasir (opsional)"
+                    aria-label="Tempel UID perangkat kasir"
+                    className="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-sm font-mono text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-700"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSyncingTeam || !manualUidInput.trim()}
+                    className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Tambah &amp; Sinkron
+                  </button>
+                </form>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+                <WifiOff className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Mode Lokal (Belum Tersinkron Cloud)
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                  Saat ini catatan hanya disimpan di penyimpanan lokal browser perangkat ini, sehingga
+                  tidak muncul di perangkat lain. Hubungkan dengan akun Google untuk sinkronisasi
+                  Cloud Firebase.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onReconnectCloud}
+              className="w-full sm:w-auto min-h-[48px] px-5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Cloud className="w-4 h-4" />
+              Hubungkan ke Cloud Firebase
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Duration Tariff Settings */}

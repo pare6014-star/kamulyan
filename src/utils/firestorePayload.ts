@@ -19,7 +19,7 @@ export const BLUEPRINT_LIMITS = {
   maxSpotNumber: 100,
 } as const;
 
-export const BOOTSTRAP_MASTER_EMAIL = 'pare6014@gmail.com';
+export const BOOTSTRAP_MASTER_EMAIL = 'nglaraskamulyan@gmail.com';
 
 const VALID_CATEGORIES: TransactionCategory[] = [
   'ticket',
@@ -186,6 +186,23 @@ export function sanitizeTariffPayload(
     updatedBy: sanitizeOperatorLabel(tariff.updatedBy),
     updatedAt: sanitizeBoundedString(
       tariff.updatedAt || new Date().toISOString(),
+      BLUEPRINT_LIMITS.maxTimestampStrLength
+    ),
+  };
+}
+
+export function sanitizeTeamAccessPayload(
+  ownerUid: string,
+  operatorUids: string[],
+  updatedBy: string,
+  updatedAt?: string
+) {
+  return {
+    ownerUid: sanitizeDocumentId(ownerUid, 'uid'),
+    operatorUids: sanitizeSharedUids(ownerUid, operatorUids),
+    updatedBy: sanitizeOperatorLabel(updatedBy),
+    updatedAt: sanitizeBoundedString(
+      updatedAt || new Date().toISOString(),
       BLUEPRINT_LIMITS.maxTimestampStrLength
     ),
   };

@@ -24,7 +24,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn();
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerifiedUser() && (request.auth.token.email == 'pare6014@gmail.com' || request.auth.token.email == 'admin1@tirtakamulyan.app');
+      return isVerifiedUser() && (request.auth.token.email == 'nglaraskamulyan@gmail.com' || request.auth.token.email == 'admin1@tirtakamulyan.app');
     }
 
     function isAdmin() {
@@ -82,6 +82,30 @@ service cloud.firestore {
         && data.role.size() <= 16
         && data.role == 'master'
         && data.createdAt is timestamp;
+    }
+
+    function isValidTeamAccess(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'operatorUids',
+          'updatedBy',
+          'updatedAt',
+          'serverUpdatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'operatorUids',
+          'updatedBy',
+          'updatedAt',
+          'serverUpdatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidSharedUids(data.operatorUids)
+        && isValidOperatorLabel(data.updatedBy)
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 10
+        && data.updatedAt.size() <= 40
+        && data.serverUpdatedAt is timestamp;
     }
 
     function isValidSpotSession(data, sessionId) {
@@ -284,7 +308,7 @@ service cloud.firestore {
         && isValidUserRoleProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isBootstrapAdmin() || (incoming().role in ['master', 'kasir'] && incoming().displayName in ['Master', 'Kasir']));
+        && (isBootstrapAdmin() || (incoming().role == 'kasir' && incoming().displayName == 'Kasir'));
       allow update: if isValidId(userId)
         && isVerifiedUser()
         && isValidUserRoleProfile(incoming(), userId)
@@ -328,6 +352,28 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(userId) && isBootstrapAdmin();
+    }
+
+    match /team_access/{docId} {
+      allow get: if isValidId(docId) && isVerifiedUser();
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && isAdmin()
+        && isValidTeamAccess(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().serverUpdatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isAdmin()
+        && isValidTeamAccess(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().serverUpdatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'operatorUids',
+          'updatedBy',
+          'updatedAt',
+          'serverUpdatedAt'
+        ]);
+      allow delete: if isValidId(docId) && isAdmin();
     }
 
     match /spot_sessions/{sessionId} {

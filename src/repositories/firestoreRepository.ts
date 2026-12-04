@@ -30,15 +30,25 @@ import {
   sanitizeCashTransactionPayload,
   sanitizeDocumentId,
   sanitizeOperatorLabel,
+  sanitizeSharedUids,
   sanitizeSpotSessionPayload,
   sanitizeTariffPayload,
+  sanitizeTeamAccessPayload,
 } from '../utils/firestorePayload';
 
 const TARIFF_DOC_ID = 'default';
+const TEAM_ACCESS_DOC_ID = 'operators';
 
 export interface FirestoreUserContext {
   account: UserAccount;
   isBootstrapMaster: boolean;
+  email: string;
+}
+
+export interface RegisteredOperator {
+  uid: string;
+  displayName: string;
+  role: string;
 }
 
 export async function ensureUserProfileInFirestore(
@@ -46,33 +56,46 @@ export async function ensureUserProfileInFirestore(
 ): Promise<FirestoreUserContext> {
   const uid = sanitizeDocumentId(firebaseUser.uid, 'uid');
   const email = (firebaseUser.email ?? '').trim().toLowerCase();
-  const storedOperator = (typeof window !== 'undefined' ? sessionStorage.getItem('operator_username') : '') || '';
+  const storedOperator =
+    (typeof window !== 'undefined' ? sessionStorage.getItem('operator_username') : '') || '';
   const isBootstrapMaster =
-    email === BOOTSTRAP_MASTER_EMAIL || email === 'admin1@tirtakamulyan.app' || storedOperator === 'admin1';
-  const isOperatorMaster = storedOperator === 'admin1' || email === 'admin1@tirtakamulyan.app';
+    Boolean(firebaseUser.emailVerified) &&
+    (email === BOOTSTRAP_MASTER_EMAIL || email === 'admin1@tirtakamulyan.app');
 
   const userRef = doc(db, 'users', uid);
   const privateRef = doc(db, 'users', uid, 'private', 'profile');
   const adminRef = doc(db, 'admins', uid);
 
-  let role: 'master' | 'kasir' = isBootstrapMaster || isOperatorMaster ? 'master' : 'kasir';
-  let displayName: 'Master' | 'Kasir' = isBootstrapMaster || isOperatorMaster ? 'Master' : 'Kasir';
+  let firestoreRole: 'master' | 'kasir' = isBootstrapMaster ? 'master' : 'kasir';
+  let firestoreDisplayName: 'Master' | 'Kasir' = isBootstrapMaster ? 'Master' : 'Kasir';
+
+  if (!isBootstrapMaster) {
+    try {
+      const adminSnap = await getDoc(adminRef);
+      if (adminSnap.exists()) {
+        firestoreRole = 'master';
+        firestoreDisplayName = 'Master';
+      }
+    } catch {
+      // Non-admin check returns not found or denied safely
+    }
+  }
 
   try {
     const existingSnap = await getDoc(userRef);
     if (!existingSnap.exists()) {
       await setDoc(userRef, {
         uid,
-        displayName,
-        role,
+        displayName: firestoreDisplayName,
+        role: firestoreRole,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
       const data = existingSnap.data() as Record<string, unknown>;
-      if (!isBootstrapMaster && data.role === 'master') {
-        role = 'master';
-        displayName = 'Master';
+      if (data.role === 'master') {
+        firestoreRole = 'master';
+        firestoreDisplayName = 'Master';
       }
       await updateDoc(userRef, {
         updatedAt: serverTimestamp(),
@@ -114,33 +137,146 @@ export async function ensureUserProfileInFirestore(
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `admins/${uid}`);
     }
-  } else {
-    try {
-      const adminSnap = await getDoc(adminRef);
-      if (adminSnap.exists()) {
-        role = 'master';
-        displayName = 'Master';
-      }
-    } catch {
-      // Non-admin check returns not found or denied safely
-    }
   }
+
+  // Allow verified Master to test or operate Kasir UI permissions if explicitly logged in as admin2
+  const uiRole: 'master' | 'kasir' =
+    firestoreRole === 'master' && storedOperator === 'admin2' ? 'kasir' : firestoreRole;
+  const uiDisplayName: 'Master' | 'Kasir' = uiRole === 'master' ? 'Master' : 'Kasir';
 
   return {
     account: {
       id: uid,
       username: email || uid,
-      displayName,
-      role,
+      displayName: uiDisplayName,
+      role: uiRole,
     },
     isBootstrapMaster,
+    email,
   };
+}
+
+export function subscribeTeamOperatorUids(
+  onData: (uids: string[]) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  const docRef = doc(db, 'team_access', TEAM_ACCESS_DOC_ID);
+  return onSnapshot(
+    docRef,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData([]);
+        return;
+      }
+      const data = snapshot.data();
+      const raw = Array.isArray(data.operatorUids) ? data.operatorUids : [];
+      const clean = raw.filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+      onData(clean);
+    },
+    (error) => {
+      onError?.(error);
+      handleFirestoreError(error, OperationType.GET, `team_access/${TEAM_ACCESS_DOC_ID}`);
+    }
+  );
+}
+
+export function subscribeRegisteredUsers(
+  onData: (users: RegisteredOperator[]) => void
+): Unsubscribe {
+  const colRef = collection(db, 'users');
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const list: RegisteredOperator[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          uid: String(data.uid ?? d.id),
+          displayName: String(data.displayName ?? 'Kasir'),
+          role: String(data.role ?? 'kasir'),
+        };
+      });
+      onData(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'users');
+    }
+  );
+}
+
+export async function saveTeamOperatorsAndSyncDocs(
+  masterUid: string,
+  nextOperatorUids: string[],
+  updatedBy: 'Master' | 'Kasir',
+  sessions: SpotSession[],
+  transactions: CashTransaction[],
+  tariff: TariffSettings
+): Promise<string[]> {
+  const payload = sanitizeTeamAccessPayload(masterUid, nextOperatorUids, updatedBy);
+  const teamRef = doc(db, 'team_access', TEAM_ACCESS_DOC_ID);
+
+  try {
+    const existingSnap = await getDoc(teamRef);
+    if (existingSnap.exists()) {
+      await updateDoc(teamRef, {
+        operatorUids: payload.operatorUids,
+        updatedBy: payload.updatedBy,
+        updatedAt: payload.updatedAt,
+        serverUpdatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(teamRef, {
+        ...payload,
+        serverUpdatedAt: serverTimestamp(),
+      });
+    }
+
+    const CHUNK_SIZE = 350;
+    for (let i = 0; i < sessions.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const s of sessions.slice(i, i + CHUNK_SIZE)) {
+        const cleanId = sanitizeDocumentId(s.id, 'ses');
+        batch.update(doc(db, 'spot_sessions', cleanId), {
+          sharedUids: sanitizeSharedUids(masterUid, payload.operatorUids),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
+    for (let i = 0; i < transactions.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const tx of transactions.slice(i, i + CHUNK_SIZE)) {
+        const cleanId = sanitizeDocumentId(tx.id, 'tx');
+        batch.update(doc(db, 'cash_transactions', cleanId), {
+          sharedUids: sanitizeSharedUids(masterUid, payload.operatorUids),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
+    const tariffRef = doc(db, 'tariff_settings', TARIFF_DOC_ID);
+    const tariffSnap = await getDoc(tariffRef);
+    if (tariffSnap.exists()) {
+      await updateDoc(tariffRef, {
+        sharedUids: sanitizeSharedUids(masterUid, payload.operatorUids),
+        serverUpdatedAt: serverTimestamp(),
+      });
+    } else {
+      await saveTariffSettingsInFirestore(tariff, masterUid, payload.operatorUids);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `team_access/${TEAM_ACCESS_DOC_ID}`);
+  }
+
+  return payload.operatorUids;
 }
 
 export function subscribeSpotSessions(
   uid: string,
   isBootstrapMaster: boolean,
-  onData: (sessions: SpotSession[]) => void
+  onData: (sessions: SpotSession[]) => void,
+  onError?: (error: unknown) => void
 ): Unsubscribe {
   const colRef = collection(db, 'spot_sessions');
   const q = isBootstrapMaster ? colRef : query(colRef, where('sharedUids', 'array-contains', uid));
@@ -172,6 +308,7 @@ export function subscribeSpotSessions(
       onData(list);
     },
     (error) => {
+      onError?.(error);
       handleFirestoreError(error, OperationType.LIST, 'spot_sessions');
     }
   );
@@ -180,7 +317,8 @@ export function subscribeSpotSessions(
 export function subscribeCashTransactions(
   uid: string,
   isBootstrapMaster: boolean,
-  onData: (transactions: CashTransaction[]) => void
+  onData: (transactions: CashTransaction[]) => void,
+  onError?: (error: unknown) => void
 ): Unsubscribe {
   const colRef = collection(db, 'cash_transactions');
   const q = isBootstrapMaster ? colRef : query(colRef, where('sharedUids', 'array-contains', uid));
@@ -212,6 +350,7 @@ export function subscribeCashTransactions(
       onData(list);
     },
     (error) => {
+      onError?.(error);
       handleFirestoreError(error, OperationType.LIST, 'cash_transactions');
     }
   );
@@ -220,7 +359,8 @@ export function subscribeCashTransactions(
 export function subscribeTariffSettings(
   uid: string,
   isBootstrapMaster: boolean,
-  onData: (tariff: TariffSettings) => void
+  onData: (tariff: TariffSettings) => void,
+  onError?: (error: unknown) => void
 ): Unsubscribe {
   const colRef = collection(db, 'tariff_settings');
   const q = isBootstrapMaster ? colRef : query(colRef, where('sharedUids', 'array-contains', uid));
@@ -250,6 +390,7 @@ export function subscribeTariffSettings(
       });
     },
     (error) => {
+      onError?.(error);
       handleFirestoreError(error, OperationType.LIST, 'tariff_settings');
     }
   );
@@ -257,9 +398,10 @@ export function subscribeTariffSettings(
 
 export async function createSpotSessionInFirestore(
   session: SpotSession,
-  ownerUid: string
+  ownerUid: string,
+  sharedUids: string[] = []
 ): Promise<void> {
-  const payload = sanitizeSpotSessionPayload(session, ownerUid);
+  const payload = sanitizeSpotSessionPayload(session, ownerUid, sharedUids);
   const path = `spot_sessions/${payload.id}`;
   try {
     await setDoc(doc(db, 'spot_sessions', payload.id), {
@@ -279,13 +421,14 @@ export async function checkOutSpotSessionInFirestore(
   billedMinutes: number,
   checkedOutBy: 'Master' | 'Kasir',
   ticketTx: CashTransaction,
-  ownerUid: string
+  ownerUid: string,
+  sharedUids: string[] = []
 ): Promise<void> {
   const cleanSessionId = sanitizeDocumentId(sessionId, 'ses');
   const txPayload = sanitizeCashTransactionPayload(
     { ...ticketTx, sessionId: cleanSessionId },
     ownerUid,
-    [],
+    sharedUids,
     new Set([cleanSessionId])
   );
 
@@ -356,9 +499,10 @@ export async function deleteSpotSessionFromFirestore(sessionId: string): Promise
 
 export async function createCashTransactionInFirestore(
   tx: CashTransaction,
-  ownerUid: string
+  ownerUid: string,
+  sharedUids: string[] = []
 ): Promise<void> {
-  const payload = sanitizeCashTransactionPayload(tx, ownerUid);
+  const payload = sanitizeCashTransactionPayload(tx, ownerUid, sharedUids);
   try {
     await setDoc(doc(db, 'cash_transactions', payload.id), {
       ...payload,
@@ -401,9 +545,10 @@ export async function deleteCashTransactionFromFirestore(transactionId: string):
 
 export async function saveTariffSettingsInFirestore(
   tariff: TariffSettings,
-  ownerUid: string
+  ownerUid: string,
+  sharedUids: string[] = []
 ): Promise<void> {
-  const payload = sanitizeTariffPayload(tariff, ownerUid);
+  const payload = sanitizeTariffPayload(tariff, ownerUid, sharedUids);
   const tariffRef = doc(db, 'tariff_settings', TARIFF_DOC_ID);
   try {
     const existingSnap = await getDoc(tariffRef);
@@ -430,13 +575,17 @@ export async function saveTariffSettingsInFirestore(
 
 export async function importBackupToFirestore(
   backup: AppBackupData,
-  ownerUid: string
+  ownerUid: string,
+  sharedUids: string[] = [],
+  includeTariff = true
 ): Promise<void> {
   const cleanOwnerUid = sanitizeDocumentId(ownerUid, 'uid');
-  const sessionPayloads = backup.sessions.map((s) => sanitizeSpotSessionPayload(s, cleanOwnerUid));
+  const sessionPayloads = backup.sessions.map((s) =>
+    sanitizeSpotSessionPayload(s, cleanOwnerUid, sharedUids)
+  );
   const sessionIdSet = new Set(sessionPayloads.map((s) => s.id));
   const txPayloads = backup.transactions.map((tx) =>
-    sanitizeCashTransactionPayload(tx, cleanOwnerUid, [], sessionIdSet)
+    sanitizeCashTransactionPayload(tx, cleanOwnerUid, sharedUids, sessionIdSet)
   );
 
   // Commit in chunks under Firestore's 500-op batch limit
@@ -466,7 +615,9 @@ export async function importBackupToFirestore(
       await batch.commit();
     }
 
-    await saveTariffSettingsInFirestore(backup.tariff, cleanOwnerUid);
+    if (includeTariff) {
+      await saveTariffSettingsInFirestore(backup.tariff, cleanOwnerUid, sharedUids);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'backup_import');
   }
@@ -475,7 +626,8 @@ export async function importBackupToFirestore(
 export async function clearAllDataInFirestore(
   sessions: SpotSession[],
   transactions: CashTransaction[],
-  ownerUid: string
+  ownerUid: string,
+  sharedUids: string[] = []
 ): Promise<void> {
   const CHUNK_SIZE = 350;
   try {
@@ -495,7 +647,7 @@ export async function clearAllDataInFirestore(
       await batch.commit();
     }
 
-    await saveTariffSettingsInFirestore({ ...DEFAULT_TARIFF }, ownerUid);
+    await saveTariffSettingsInFirestore({ ...DEFAULT_TARIFF }, ownerUid, sharedUids);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'clear_all_data');
   }

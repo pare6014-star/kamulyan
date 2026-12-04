@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BarChart3, Coffee, Fish, Grid3X3, LogOut, Settings } from 'lucide-react';
+import {
+  BarChart3,
+  Cloud,
+  CloudUpload,
+  Coffee,
+  Fish,
+  Grid3X3,
+  LogOut,
+  Settings,
+  WifiOff,
+} from 'lucide-react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { FishView } from './components/FishView';
 import { LoginScreen } from './components/LoginScreen';
@@ -22,10 +32,14 @@ import {
   importBackupToFirestore,
   moveSpotSessionInFirestore,
   saveTariffSettingsInFirestore,
+  saveTeamOperatorsAndSyncDocs,
   subscribeCashTransactions,
+  subscribeRegisteredUsers,
   subscribeSpotSessions,
   subscribeTariffSettings,
+  subscribeTeamOperatorUids,
   type FirestoreUserContext,
+  type RegisteredOperator,
 } from './repositories/firestoreRepository';
 import { createRecordId, storageRepository } from './repositories/storageRepository';
 import type {
@@ -48,21 +62,38 @@ const NAV_ITEMS: { id: ActiveTab; label: string; mobileLabel: string }[] = [
   { id: 'settings', label: 'Akun & Tarif', mobileLabel: 'Akun' },
 ];
 
+function countUnsyncedLocalRecords(): number {
+  const localSessions = storageRepository.loadSessions();
+  const localTxs = storageRepository.loadTransactions();
+  return localSessions.length + localTxs.length;
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [cloudContext, setCloudContext] = useState<FirestoreUserContext | null>(null);
+  const [teamOperatorUids, setTeamOperatorUids] = useState<string[]>([]);
+  const [registeredOperators, setRegisteredOperators] = useState<RegisteredOperator[]>([]);
+  const [isSyncingTeam, setIsSyncingTeam] = useState(false);
+  const [isUploadingLocalData, setIsUploadingLocalData] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [localUnsyncedCount, setLocalUnsyncedCount] = useState<number>(() =>
+    countUnsyncedLocalRecords()
+  );
+  const [dismissedLocalUploadBanner, setDismissedLocalUploadBanner] = useState(false);
 
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(() =>
-    storageRepository.loadCurrentUser()
+    storageRepository.isExplicitLocalMode() ? storageRepository.loadCurrentUser() : null
   );
   const [sessions, setSessions] = useState<SpotSession[]>(() =>
-    storageRepository.loadSessions()
+    storageRepository.isExplicitLocalMode() ? storageRepository.loadSessions() : []
   );
   const [transactions, setTransactions] = useState<CashTransaction[]>(() =>
-    storageRepository.loadTransactions()
+    storageRepository.isExplicitLocalMode() ? storageRepository.loadTransactions() : []
   );
   const [tariff, setTariff] = useState<TariffSettings>(() =>
-    storageRepository.loadTariff()
+    storageRepository.isExplicitLocalMode()
+      ? storageRepository.loadTariff()
+      : { ...DEFAULT_TARIFF }
   );
   const [activeTab, setActiveTab] = useState<ActiveTab>('spots');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -77,18 +108,30 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!firebaseUser) {
         setCloudContext(null);
+        setTeamOperatorUids([]);
+        setRegisteredOperators([]);
+        setSyncError(null);
+        if (!storageRepository.isExplicitLocalMode()) {
+          storageRepository.saveCurrentUser(null);
+          setCurrentUser(null);
+        }
         setAuthReady(true);
         return;
       }
 
       try {
         const ctx = await ensureUserProfileInFirestore(firebaseUser);
+        storageRepository.setExplicitLocalMode(false);
+        storageRepository.saveCurrentUser(null);
         setCloudContext(ctx);
         setCurrentUser(ctx.account);
+        setSyncError(null);
+        setLocalUnsyncedCount(countUnsyncedLocalRecords());
         setActiveTab('spots');
       } catch (err) {
         console.error('Failed to initialize Firebase user profile:', err);
         setCloudContext(null);
+        setSyncError('Gagal memuat profil akun Firebase. Silakan keluar lalu masuk ulang.');
         showToast('Gagal memuat profil akun Firebase. Silakan coba lagi.');
       } finally {
         setAuthReady(true);
@@ -106,21 +149,55 @@ export default function App() {
 
     const uid = cloudContext.account.id;
     const isBootstrap = cloudContext.isBootstrapMaster;
+    const handleSubError = () => {
+      setSyncError(
+        'Koneksi sinkronisasi Firebase terhambat. Periksa izin akun Google atau koneksi internet Anda.'
+      );
+    };
 
-    const unsubSessions = subscribeSpotSessions(uid, isBootstrap, (nextSessions) => {
-      setSessions(nextSessions);
+    const unsubSessions = subscribeSpotSessions(
+      uid,
+      isBootstrap,
+      (nextSessions) => {
+        setSessions(nextSessions);
+        setSyncError(null);
+      },
+      handleSubError
+    );
+    const unsubTransactions = subscribeCashTransactions(
+      uid,
+      isBootstrap,
+      (nextTxs) => {
+        setTransactions(nextTxs);
+        setSyncError(null);
+      },
+      handleSubError
+    );
+    const unsubTariff = subscribeTariffSettings(
+      uid,
+      isBootstrap,
+      (nextTariff) => {
+        setTariff(nextTariff);
+        setSyncError(null);
+      },
+      handleSubError
+    );
+    const unsubTeam = subscribeTeamOperatorUids((uids) => {
+      setTeamOperatorUids(uids);
     });
-    const unsubTransactions = subscribeCashTransactions(uid, isBootstrap, (nextTxs) => {
-      setTransactions(nextTxs);
-    });
-    const unsubTariff = subscribeTariffSettings(uid, isBootstrap, (nextTariff) => {
-      setTariff(nextTariff);
-    });
+
+    const unsubUsers = isBootstrap
+      ? subscribeRegisteredUsers((users) => {
+          setRegisteredOperators(users);
+        })
+      : () => {};
 
     return () => {
       unsubSessions();
       unsubTransactions();
       unsubTariff();
+      unsubTeam();
+      unsubUsers();
     };
   }, [authReady, cloudContext]);
 
@@ -143,13 +220,14 @@ export default function App() {
   }, []);
 
   const handleLocalLogin = (user: UserAccount) => {
+    storageRepository.setExplicitLocalMode(true);
     storageRepository.saveCurrentUser(user);
     setSessions(storageRepository.loadSessions());
     setTransactions(storageRepository.loadTransactions());
     setTariff(storageRepository.loadTariff());
     setCurrentUser(user);
     setActiveTab('spots');
-    showToast(`Masuk sebagai ${user.displayName}`);
+    showToast(`Masuk Mode Lokal sebagai ${user.displayName} (tidak tersinkron Cloud)`);
   };
 
   const handleLogout = async () => {
@@ -161,11 +239,76 @@ export default function App() {
       }
       setCloudContext(null);
     }
+    storageRepository.setExplicitLocalMode(false);
     storageRepository.saveCurrentUser(null);
     setCurrentUser(null);
-    setSessions(storageRepository.loadSessions());
-    setTransactions(storageRepository.loadTransactions());
-    setTariff(storageRepository.loadTariff());
+    setSessions([]);
+    setTransactions([]);
+    setTariff({ ...DEFAULT_TARIFF });
+    setSyncError(null);
+  };
+
+  const handleUploadLocalDataToCloud = async () => {
+    if (!cloudContext) return;
+    const localSessions = storageRepository.loadSessions();
+    const localTxs = storageRepository.loadTransactions();
+    const localTariff = storageRepository.loadTariff();
+    const total = localSessions.length + localTxs.length;
+    if (total === 0) {
+      setLocalUnsyncedCount(0);
+      return;
+    }
+
+    setIsUploadingLocalData(true);
+    try {
+      const existingSessionIds = new Set(sessions.map((s) => s.id));
+      const existingTxIds = new Set(transactions.map((t) => t.id));
+      const sessionsToUpload = localSessions.filter((s) => !existingSessionIds.has(s.id));
+      const txsToUpload = localTxs.filter((t) => !existingTxIds.has(t.id));
+
+      await importBackupToFirestore(
+        {
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          sessions: sessionsToUpload,
+          transactions: txsToUpload,
+          tariff: localTariff,
+        },
+        cloudContext.account.id,
+        teamOperatorUids,
+        false
+      );
+
+      storageRepository.clearAllData();
+      setLocalUnsyncedCount(0);
+      setDismissedLocalUploadBanner(true);
+      showToast(`${total} data lokal berhasil diunggah ke Cloud Firebase`);
+    } catch {
+      showToast('Gagal mengunggah data lokal ke Cloud. Silakan coba lagi.');
+    } finally {
+      setIsUploadingLocalData(false);
+    }
+  };
+
+  const handleSyncTeamOperators = async (nextUids: string[]) => {
+    if (!cloudContext || !cloudContext.isBootstrapMaster) return;
+    setIsSyncingTeam(true);
+    try {
+      const synced = await saveTeamOperatorsAndSyncDocs(
+        cloudContext.account.id,
+        nextUids,
+        cloudContext.account.displayName,
+        sessions,
+        transactions,
+        tariff
+      );
+      setTeamOperatorUids(synced);
+      showToast('Daftar perangkat kasir & data Cloud berhasil disinkronkan');
+    } catch {
+      showToast('Gagal menyinkronkan perangkat kasir.');
+    } finally {
+      setIsSyncingTeam(false);
+    }
   };
 
   const handleCheckIn = async (spotNumber: number, anglerName: string, note: string) => {
@@ -197,11 +340,15 @@ export default function App() {
 
     if (cloudContext) {
       try {
-        await createSpotSessionInFirestore(newSession, cloudContext.account.id);
+        await createSpotSessionInFirestore(
+          newSession,
+          cloudContext.account.id,
+          teamOperatorUids
+        );
         setNowMs(Date.now());
         showToast(`Lapak #${spotNumber} mulai mancing (${currentUser.displayName})`);
       } catch {
-        showToast('Gagal menyimpan sesi lapak. Periksa koneksi lalu coba lagi.');
+        showToast('Gagal menyimpan sesi lapak ke Cloud. Periksa koneksi lalu coba lagi.');
       }
       return;
     }
@@ -209,8 +356,9 @@ export default function App() {
     const nextSessions = [newSession, ...sessions];
     setSessions(nextSessions);
     storageRepository.saveSessions(nextSessions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
     setNowMs(Date.now());
-    showToast(`Lapak #${spotNumber} mulai mancing (${currentUser.displayName})`);
+    showToast(`Lapak #${spotNumber} dicatat di Mode Lokal`);
   };
 
   const handleCheckOut = async (
@@ -250,12 +398,13 @@ export default function App() {
           billedMinutes,
           currentUser.displayName,
           ticketTx,
-          cloudContext.account.id
+          cloudContext.account.id,
+          teamOperatorUids
         );
         setNowMs(Date.now());
         showToast(`Lapak #${target.spotNumber} dibayar ${formatRupiah(finalFee)}`);
       } catch {
-        showToast('Gagal menyelesaikan pembayaran tiket. Silakan coba lagi.');
+        showToast('Gagal menyelesaikan pembayaran tiket di Cloud. Silakan coba lagi.');
       }
       return;
     }
@@ -277,8 +426,9 @@ export default function App() {
     setTransactions(nextTransactions);
     storageRepository.saveSessions(nextSessions);
     storageRepository.saveTransactions(nextTransactions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
     setNowMs(Date.now());
-    showToast(`Lapak #${target.spotNumber} dibayar ${formatRupiah(finalFee)}`);
+    showToast(`Lapak #${target.spotNumber} dibayar ${formatRupiah(finalFee)} (Mode Lokal)`);
   };
 
   const handleMoveSpot = async (sessionId: string, targetSpotNumber: number) => {
@@ -363,6 +513,7 @@ export default function App() {
     const nextSessions = sessions.filter((s) => s.id !== sessionId);
     setSessions(nextSessions);
     storageRepository.saveSessions(nextSessions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
     showToast('Riwayat sesi lapak dihapus permanen');
   };
 
@@ -397,15 +548,19 @@ export default function App() {
 
     if (cloudContext) {
       try {
-        await createCashTransactionInFirestore(newTx, cloudContext.account.id);
+        await createCashTransactionInFirestore(
+          newTx,
+          cloudContext.account.id,
+          teamOperatorUids
+        );
         setNowMs(Date.now());
         showToast(
           payload.type === 'expense'
-            ? `Modal / pengeluaran ${formatRupiah(payload.amount)} dicatat (tampil di Profit)`
-            : `Penjualan ${formatRupiah(payload.amount)} dicatat`
+            ? `Modal / pengeluaran ${formatRupiah(payload.amount)} dicatat ke Cloud`
+            : `Penjualan ${formatRupiah(payload.amount)} dicatat ke Cloud`
         );
       } catch {
-        showToast('Gagal menyimpan transaksi. Silakan coba lagi.');
+        showToast('Gagal menyimpan transaksi ke Cloud. Silakan coba lagi.');
       }
       return;
     }
@@ -413,11 +568,12 @@ export default function App() {
     const nextTransactions = [newTx, ...transactions];
     setTransactions(nextTransactions);
     storageRepository.saveTransactions(nextTransactions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
     setNowMs(Date.now());
     showToast(
       payload.type === 'expense'
-        ? `Modal / pengeluaran ${formatRupiah(payload.amount)} dicatat (tampil di Profit)`
-        : `Penjualan ${formatRupiah(payload.amount)} dicatat`
+        ? `Modal / pengeluaran ${formatRupiah(payload.amount)} dicatat (Mode Lokal)`
+        : `Penjualan ${formatRupiah(payload.amount)} dicatat (Mode Lokal)`
     );
   };
 
@@ -471,6 +627,7 @@ export default function App() {
     const nextTransactions = transactions.filter((tx) => tx.id !== transactionId);
     setTransactions(nextTransactions);
     storageRepository.saveTransactions(nextTransactions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
     showToast('Transaksi dihapus permanen oleh Master');
   };
 
@@ -478,7 +635,11 @@ export default function App() {
     if (!currentUser || !canEditTariff(currentUser)) return;
     if (cloudContext) {
       try {
-        await saveTariffSettingsInFirestore(next, cloudContext.account.id);
+        await saveTariffSettingsInFirestore(
+          next,
+          cloudContext.account.id,
+          teamOperatorUids
+        );
         showToast(`Tarif diperbarui: ${formatRupiah(next.hourlyRate)}/jam`);
       } catch {
         showToast('Gagal menyimpan pengaturan tarif.');
@@ -488,7 +649,7 @@ export default function App() {
 
     setTariff(next);
     storageRepository.saveTariff(next);
-    showToast(`Tarif diperbarui: ${formatRupiah(next.hourlyRate)}/jam`);
+    showToast(`Tarif diperbarui (Mode Lokal): ${formatRupiah(next.hourlyRate)}/jam`);
   };
 
   const handleExportJsonBackup = () => {
@@ -533,9 +694,10 @@ export default function App() {
             transactions: parsed.transactions,
             tariff: restoredTariff,
           },
-          cloudContext.account.id
+          cloudContext.account.id,
+          teamOperatorUids
         );
-        showToast('Data cadangan berhasil dipulihkan');
+        showToast('Data cadangan berhasil dipulihkan ke Cloud');
         return;
       }
 
@@ -543,6 +705,7 @@ export default function App() {
       setSessions(restored.sessions);
       setTransactions(restored.transactions);
       setTariff(restored.tariff);
+      setLocalUnsyncedCount(countUnsyncedLocalRecords());
       showToast('Data cadangan berhasil dipulihkan');
     } catch {
       showToast('Gagal mengimpor file cadangan: format tidak sesuai');
@@ -553,8 +716,13 @@ export default function App() {
     if (!currentUser || !canDeletePermanently(currentUser)) return;
     if (cloudContext) {
       try {
-        await clearAllDataInFirestore(sessions, transactions, cloudContext.account.id);
-        showToast('Seluruh data berhasil direset');
+        await clearAllDataInFirestore(
+          sessions,
+          transactions,
+          cloudContext.account.id,
+          teamOperatorUids
+        );
+        showToast('Seluruh data Cloud berhasil direset');
       } catch {
         showToast('Gagal mereset seluruh data.');
       }
@@ -565,7 +733,8 @@ export default function App() {
     setSessions([]);
     setTransactions([]);
     setTariff({ ...DEFAULT_TARIFF });
-    showToast('Seluruh data berhasil direset');
+    setLocalUnsyncedCount(0);
+    showToast('Seluruh data lokal berhasil direset');
   };
 
   if (!authReady) {
@@ -584,8 +753,10 @@ export default function App() {
   }
 
   if (!currentUser) {
-    return <LoginScreen onLoginSuccess={handleLocalLogin} />;
+    return <LoginScreen onLocalLoginSuccess={handleLocalLogin} />;
   }
+
+  const isCloudConnected = Boolean(cloudContext);
 
   return (
     <div className="min-h-dvh bg-[#F8FAFC] text-slate-900 flex flex-col">
@@ -599,6 +770,16 @@ export default function App() {
           />
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+              isCloudConnected
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-amber-50 border-amber-200 text-amber-800'
+            }`}
+          >
+            {isCloudConnected ? <Cloud className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+            {isCloudConnected ? 'Cloud' : 'Lokal'}
+          </span>
           <span className="text-xs font-semibold text-teal-800 whitespace-nowrap">
             {currentUser.displayName}
           </span>
@@ -644,7 +825,17 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-4 shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border ${
+                isCloudConnected
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-amber-50 border-amber-200 text-amber-800'
+              }`}
+            >
+              {isCloudConnected ? <Cloud className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+              {isCloudConnected ? 'Cloud Tersinkron' : 'Mode Lokal'}
+            </span>
             <span className="text-sm font-medium text-slate-600 whitespace-nowrap">
               Operator: <strong className="text-slate-900">{currentUser.displayName}</strong>
             </span>
@@ -658,6 +849,64 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Local-Only Mode Notice Banner */}
+      {!isCloudConnected ? (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-amber-950">
+            <span className="font-medium">
+              Anda sedang di <strong>Mode Lokal</strong>. Data hanya tersimpan di perangkat ini dan
+              tidak muncul di HP/perangkat lain.
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="min-h-[36px] px-3 rounded-lg bg-amber-900 hover:bg-amber-950 text-white text-xs font-semibold cursor-pointer"
+            >
+              Hubungkan Cloud Firebase
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Unsynced Local Records Migration Banner when Connected to Cloud */}
+      {isCloudConnected && localUnsyncedCount > 0 && !dismissedLocalUploadBanner ? (
+        <div className="bg-teal-50 border-b border-teal-200 px-4 py-2.5">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-teal-950">
+            <span className="font-medium">
+              Ada <strong>{localUnsyncedCount} catatan lokal</strong> di perangkat ini. Unggah ke
+              Cloud Firebase agar tampil di perangkat lain?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isUploadingLocalData}
+                onClick={() => void handleUploadLocalDataToCloud()}
+                className="min-h-[36px] px-3 rounded-lg bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CloudUpload className="w-3.5 h-3.5" />
+                {isUploadingLocalData ? 'Mengunggah...' : 'Unggah ke Cloud'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedLocalUploadBanner(true)}
+                className="min-h-[36px] px-2.5 rounded-lg border border-teal-300 text-teal-900 text-xs font-semibold cursor-pointer"
+              >
+                Nanti
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Sync Permission / Network Error Banner */}
+      {syncError ? (
+        <div role="alert" className="bg-rose-50 border-b border-rose-200 px-4 py-2.5">
+          <div className="max-w-7xl mx-auto text-xs sm:text-sm font-medium text-rose-900">
+            {syncError}
+          </div>
+        </div>
+      ) : null}
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-3.5 sm:px-6 pt-4 pb-24 md:py-6">
@@ -720,9 +969,20 @@ export default function App() {
             {activeTab === 'settings' ? (
               <SettingsView
                 currentUser={currentUser}
+                isCloudConnected={isCloudConnected}
+                isBootstrapMaster={Boolean(cloudContext?.isBootstrapMaster)}
+                cloudEmail={cloudContext?.email ?? null}
+                teamOperatorUids={teamOperatorUids}
+                registeredOperators={registeredOperators}
+                localUnsyncedCount={localUnsyncedCount}
+                isSyncingTeam={isSyncingTeam}
+                isUploadingLocalData={isUploadingLocalData}
                 tariff={tariff}
                 nowMs={nowMs}
                 onSaveTariff={handleSaveTariff}
+                onSyncTeamOperators={handleSyncTeamOperators}
+                onUploadLocalDataToCloud={handleUploadLocalDataToCloud}
+                onReconnectCloud={() => void handleLogout()}
                 onExportJsonBackup={handleExportJsonBackup}
                 onImportJsonBackup={handleImportJsonBackup}
                 onResetAllData={handleResetAllData}
