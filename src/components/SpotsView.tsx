@@ -23,6 +23,7 @@ import {
   formatClockTime,
   formatDuration,
   formatRupiah,
+  resolveCashReceived,
   toLocalDateKey,
   TOTAL_SPOTS,
 } from '../utils/billing';
@@ -133,7 +134,7 @@ export function SpotsView({
         Number.isFinite(parsedOverrideFee)
       ? parsedOverrideFee
       : chargePreview.fee;
-  const cashPaid = Number(cashPaidInput.replace(/[^\d]/g, '')) || 0;
+  const cashPaid = resolveCashReceived(cashPaidInput, effectiveFee);
   const isCashEnough = cashPaid >= effectiveFee;
 
   const openBuySheet = () => {

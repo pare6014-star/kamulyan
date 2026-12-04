@@ -14,6 +14,7 @@ import {
   formatClockTime,
   formatRupiah,
   getCategoryLabel,
+  resolveCashReceived,
   toLocalDateKey,
   TOTAL_SPOTS,
 } from '../utils/billing';
@@ -116,7 +117,7 @@ export function FishView({
   const parsedFishCount = Number(fishCountInput.replace(/[^\d]/g, '')) || 0;
   const validFishCount = parsedFishCount > 0 ? parsedFishCount : null;
   const saleAmount = calculateFishSaleAmount(validWeight ?? 0, tariff.fishPricePerKg);
-  const cashPaid = Number(cashPaidInput.replace(/[^\d]/g, '')) || 0;
+  const cashPaid = resolveCashReceived(cashPaidInput, saleAmount);
   const isCashEnough = cashPaid >= saleAmount;
 
   const handleSubmit = (e: FormEvent) => {

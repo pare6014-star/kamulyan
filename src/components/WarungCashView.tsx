@@ -7,6 +7,7 @@ import {
   formatClockTime,
   formatRupiah,
   getCategoryLabel,
+  resolveCashReceived,
   toLocalDateKey,
 } from '../utils/billing';
 import { BottomSheet } from './BottomSheet';
@@ -66,7 +67,7 @@ export function WarungCashView({
   }, [transactions, todayKey]);
 
   const parsedAmount = Number(amountInput.replace(/[^\d]/g, '')) || 0;
-  const cashPaid = Number(cashPaidInput.replace(/[^\d]/g, '')) || 0;
+  const cashPaid = resolveCashReceived(cashPaidInput, parsedAmount);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();

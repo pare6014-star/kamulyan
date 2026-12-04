@@ -16,6 +16,7 @@ import {
   DEFAULT_TARIFF,
   formatDuration,
   formatRupiah,
+  resolveCashReceived,
 } from './billing';
 import type { CashTransaction } from '../types/app';
 
@@ -211,6 +212,12 @@ test('fish sale amount and cash change are calculated automatically', () => {
   assert.equal(calculateChange(45000, 50000), 5000);
   assert.equal(calculateChange(45000, 45000), 0);
   assert.equal(calculateChange(45000, 40000), -5000);
+
+  assert.equal(resolveCashReceived('', 45000), 45000);
+  assert.equal(resolveCashReceived('   ', 45000), 45000);
+  assert.equal(resolveCashReceived('50000', 45000), 50000);
+  assert.equal(resolveCashReceived('40.000', 45000), 40000);
+  assert.equal(resolveCashReceived('abc', 45000), 0);
 });
 
 test('capital balance carries over and only active sales recover modal', () => {

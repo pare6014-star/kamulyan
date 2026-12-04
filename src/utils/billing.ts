@@ -59,6 +59,15 @@ export function calculateChange(total: number, paid: number): number {
   return Math.round((Number.isFinite(paid) ? paid : 0) - (Number.isFinite(total) ? total : 0));
 }
 
+export function resolveCashReceived(rawInput: string, total: number): number {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return Number.isFinite(total) ? total : 0;
+  }
+  const parsed = Number(trimmed.replace(/[^\d]/g, ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export interface CapitalSummary {
   fishCapital: number;
   fishRecovered: number;
