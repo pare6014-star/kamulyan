@@ -11,7 +11,7 @@ import {
   Settings,
   WifiOff,
 } from 'lucide-react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import { FishView } from './components/FishView';
 import { LoginScreen } from './components/LoginScreen';
 import { ProfitView } from './components/ProfitView';
@@ -103,6 +103,21 @@ export default function App() {
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
   }, []);
+
+  // Selesaikan alur login redirect (dipakai di browser HP)
+  useEffect(() => {
+    getRedirectResult(auth).catch((err: unknown) => {
+      const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+      console.error('Redirect sign in error:', err);
+      if (code === 'auth/unauthorized-domain') {
+        showToast('Domain ini belum diizinkan di Firebase Authentication.');
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast('Login Google dibatalkan.');
+      } else {
+        showToast('Login Google gagal. Periksa koneksi lalu coba lagi.');
+      }
+    });
+  }, [showToast]);
 
   // Listen to Firebase Auth state & sync user profile
   useEffect(() => {

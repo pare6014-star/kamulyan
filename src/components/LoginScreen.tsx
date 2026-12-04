@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { Cloud, Eye, EyeOff, Lock, User, WifiOff } from 'lucide-react';
-import { signInWithPopup, signOut } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase';
+import { signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
+import { auth, googleAuthProvider, isMobileAuthEnvironment } from '../lib/firebase';
 import type { UserAccount } from '../types/app';
 import { authenticateUser } from '../utils/auth';
 import { BOOTSTRAP_MASTER_EMAIL } from '../utils/firestorePayload';
@@ -39,6 +39,12 @@ export function LoginScreen({ onLocalLoginSuccess }: LoginScreenProps) {
       }
       const currentEmail = (auth.currentUser?.email ?? '').trim().toLowerCase();
       if (currentEmail !== BOOTSTRAP_MASTER_EMAIL) {
+        if (isMobileAuthEnvironment) {
+          // Di HP popup sering berakhir tab kosong; redirect lebih andal.
+          await signInWithRedirect(auth, googleAuthProvider);
+          return;
+        }
+
         const result = await signInWithPopup(auth, googleAuthProvider);
         const signedEmail = (result.user.email ?? '').trim().toLowerCase();
         if (signedEmail !== BOOTSTRAP_MASTER_EMAIL) {
