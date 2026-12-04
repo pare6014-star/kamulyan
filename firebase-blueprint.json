@@ -288,7 +288,7 @@
     },
     "TariffSettings": {
       "title": "TariffSettings",
-      "description": "Duration-based ticket pricing configuration managed by Master.",
+      "description": "Duration-based ticket pricing and fish price configuration managed by Master.",
       "type": "object",
       "properties": {
         "ownerUid": {
@@ -308,6 +308,11 @@
         },
         "roundingIntervalMinutes": {
           "type": "integer"
+        },
+        "fishPricePerKg": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Harga jual ikan per kg (opsional, default Rp 30.000)."
         },
         "updatedBy": {
           "type": "string",
