@@ -59,8 +59,7 @@ export async function ensureUserProfileInFirestore(
   const storedOperator =
     (typeof window !== 'undefined' ? sessionStorage.getItem('operator_username') : '') || '';
   const isBootstrapMaster =
-    Boolean(firebaseUser.emailVerified) &&
-    (email === BOOTSTRAP_MASTER_EMAIL || email === 'admin1@tirtakamulyan.app');
+    Boolean(firebaseUser.emailVerified) && email === BOOTSTRAP_MASTER_EMAIL;
 
   const userRef = doc(db, 'users', uid);
   const privateRef = doc(db, 'users', uid, 'private', 'profile');

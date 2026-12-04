@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { Cloud, Eye, EyeOff, Lock, User, WifiOff } from 'lucide-react';
-import { signInWithPopup } from 'firebase/auth';
+import { signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
 import type { UserAccount } from '../types/app';
 import { authenticateUser } from '../utils/auth';
+import { BOOTSTRAP_MASTER_EMAIL } from '../utils/firestorePayload';
 
 interface LoginScreenProps {
   onLocalLoginSuccess: (user: UserAccount) => void;
@@ -36,7 +37,17 @@ export function LoginScreen({ onLocalLoginSuccess }: LoginScreenProps) {
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('operator_username', normalized);
       }
-      await signInWithPopup(auth, googleAuthProvider);
+      const currentEmail = (auth.currentUser?.email ?? '').trim().toLowerCase();
+      if (currentEmail !== BOOTSTRAP_MASTER_EMAIL) {
+        const result = await signInWithPopup(auth, googleAuthProvider);
+        const signedEmail = (result.user.email ?? '').trim().toLowerCase();
+        if (signedEmail !== BOOTSTRAP_MASTER_EMAIL) {
+          await signOut(auth);
+          setError(`Gunakan akun Google ${BOOTSTRAP_MASTER_EMAIL} untuk sinkron Cloud.`);
+          setPendingOfflineAccount(userAccount);
+          return;
+        }
+      }
     } catch (err: unknown) {
       const code =
         err && typeof err === 'object' && 'code' in err ? String(err.code) : '';

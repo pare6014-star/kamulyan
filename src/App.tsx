@@ -53,6 +53,7 @@ import type {
 } from './types/app';
 import { canCancelRecord, canDeletePermanently, canEditTariff } from './utils/auth';
 import { DEFAULT_TARIFF, formatRupiah } from './utils/billing';
+import { BOOTSTRAP_MASTER_EMAIL } from './utils/firestorePayload';
 
 const NAV_ITEMS: { id: ActiveTab; label: string; mobileLabel: string }[] = [
   { id: 'spots', label: 'Tiket Lapak', mobileLabel: 'Lapak' },
@@ -115,6 +116,14 @@ export default function App() {
           storageRepository.saveCurrentUser(null);
           setCurrentUser(null);
         }
+        setAuthReady(true);
+        return;
+      }
+
+      const signedEmail = (firebaseUser.email ?? '').trim().toLowerCase();
+      if (signedEmail !== BOOTSTRAP_MASTER_EMAIL) {
+        await signOut(auth);
+        showToast(`Akun Google tidak diizinkan. Gunakan ${BOOTSTRAP_MASTER_EMAIL}.`);
         setAuthReady(true);
         return;
       }

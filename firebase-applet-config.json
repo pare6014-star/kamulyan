@@ -1,12 +1,12 @@
 {
-  "projectId": "reverberant-airfoil-42bjt",
-  "appId": "1:498229727324:web:d511abadf1916b3c61d699",
-  "apiKey": "AIzaSyAa1_vMgUWcjgJt_bA3CRvIkd3rw3CoOxI",
-  "authDomain": "reverberant-airfoil-42bjt.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-remixtirtakamuly-0f94508c-80e9-4d9e-a2af-4396825ef889",
-  "storageBucket": "reverberant-airfoil-42bjt.firebasestorage.app",
-  "messagingSenderId": "498229727324",
+  "projectId": "gen-lang-client-0533048254",
+  "appId": "1:300624457602:web:f0982de383fb29306d299b",
+  "apiKey": "AIzaSyAYoMFn8AF37YzBxCUq_Lm-v2p_QOSooeA",
+  "authDomain": "gen-lang-client-0533048254.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-tirtakamulyan-83019e15-b8fc-431c-98d5-d234fd43c5d9",
+  "storageBucket": "gen-lang-client-0533048254.firebasestorage.app",
+  "messagingSenderId": "300624457602",
   "measurementId": "",
-  "oAuthClientId": "498229727324-nuki2r0gunb5m5ifa162ucm3orrsau7a.apps.googleusercontent.com",
+  "oAuthClientId": "300624457602-au9vvonn24obdo7rfkeg67pb7n4qmv1u.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

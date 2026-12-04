@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerifiedUser() && (request.auth.token.email == 'nglaraskamulyan@gmail.com' || request.auth.token.email == 'admin1@tirtakamulyan.app');
+      return isVerifiedUser() && request.auth.token.email == 'nglaraskamulyan@gmail.com';
     }
 
     function isAdmin() {
