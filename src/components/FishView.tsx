@@ -55,7 +55,7 @@ export function FishView({
 }: FishViewProps) {
   const [mode, setMode] = useState<FishMode>('jual');
   const [weightInput, setWeightInput] = useState('');
-  const [fishCountInput, setFishCountInput] = useState('');
+  const [modalWeightInput, setModalWeightInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [cashPaidInput, setCashPaidInput] = useState('');
   const [description, setDescription] = useState('');
@@ -114,8 +114,9 @@ export function FishView({
   const parsedManualAmount = Number(amountInput.replace(/[^\d]/g, '')) || 0;
   const parsedWeight = Number(weightInput.replace(',', '.'));
   const validWeight = Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : null;
-  const parsedFishCount = Number(fishCountInput.replace(/[^\d]/g, '')) || 0;
-  const validFishCount = parsedFishCount > 0 ? parsedFishCount : null;
+  const parsedModalWeight = Number(modalWeightInput.replace(',', '.'));
+  const validModalWeight =
+    Number.isFinite(parsedModalWeight) && parsedModalWeight > 0 ? parsedModalWeight : null;
   const saleAmount = calculateFishSaleAmount(validWeight ?? 0, tariff.fishPricePerKg);
   const cashPaid = resolveCashReceived(cashPaidInput, saleAmount);
   const isCashEnough = cashPaid >= saleAmount;
@@ -161,8 +162,8 @@ export function FishView({
         description: parts.join(' · '),
       });
     } else {
-      if (!validFishCount) {
-        setFormError('Masukkan jumlah ikan dalam ekor (contoh: 50).');
+      if (!validModalWeight) {
+        setFormError('Masukkan berat ikan dalam kg (contoh: 1.5).');
         return;
       }
       if (parsedManualAmount <= 0) {
@@ -171,21 +172,21 @@ export function FishView({
       }
 
       const baseDesc = description.trim() || 'Modal Beli Ikan';
-      const fullDesc = `${baseDesc} (${validFishCount} ekor)`;
+      const fullDesc = `${baseDesc} (${validModalWeight} kg)`;
 
       onAddTransaction({
         type: 'expense',
         category: 'modal_ikan',
         amount: parsedManualAmount,
-        weightKg: null,
-        fishCount: validFishCount,
+        weightKg: validModalWeight,
+        fishCount: null,
         spotNumber: null,
         description: fullDesc,
       });
     }
 
     setWeightInput('');
-    setFishCountInput('');
+    setModalWeightInput('');
     setAmountInput('');
     setCashPaidInput('');
     setDescription('');
@@ -220,7 +221,7 @@ export function FishView({
               Catatan Ikan
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Jual ikan (berat kg, harga, nomor lapak) &amp; modal beli ikan (ekor) · Operator:{' '}
+              Jual ikan (berat kg, harga, nomor lapak) &amp; modal beli ikan (berat kg) · Operator:{' '}
               {currentUser.displayName}
             </p>
           </div>
@@ -320,21 +321,21 @@ export function FishView({
             ) : (
               <div>
                 <label
-                  htmlFor="fish-count"
+                  htmlFor="fish-modal-weight"
                   className="block text-sm font-semibold text-slate-700 mb-1.5"
                 >
-                  Jumlah Ikan (ekor)
+                  Berat Ikan (kg)
                 </label>
                 <input
-                  id="fish-count"
+                  id="fish-modal-weight"
                   type="text"
-                  inputMode="numeric"
-                  value={fishCountInput}
+                  inputMode="decimal"
+                  value={modalWeightInput}
                   onChange={(e) => {
-                    setFishCountInput(e.target.value.replace(/[^\d]/g, ''));
+                    setModalWeightInput(e.target.value.replace(/[^0-9.,]/g, ''));
                     if (formError) setFormError('');
                   }}
-                  placeholder="Ketik jumlah ekor (misal: 50)"
+                  placeholder="Ketik berat (misal: 1.5)"
                   className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 bg-white text-lg font-bold font-mono tabular-nums text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:border-teal-700"
                 />
               </div>
@@ -401,8 +402,8 @@ export function FishView({
                 {parsedManualAmount > 0 ? (
                   <p className="mt-1 text-xs font-mono tabular-nums text-slate-500">
                     Terbaca: {formatRupiah(parsedManualAmount)}
-                    {validFishCount
-                      ? ` (${formatRupiah(Math.round(parsedManualAmount / validFishCount))}/ekor)`
+                    {validModalWeight
+                      ? ` (${formatRupiah(Math.round(parsedManualAmount / validModalWeight))}/kg)`
                       : ''}
                   </p>
                 ) : null}
