@@ -1,11 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Ban, Download, FileText, Trash2 } from 'lucide-react';
+import { Ban, FileText, Trash2 } from 'lucide-react';
 import type { CashTransaction, UserAccount } from '../types/app';
 import { canCancelRecord, canDeletePermanently } from '../utils/auth';
-import {
-  buildFinancialReportCsv,
-  buildTransactionDetailCsv,
-} from '../utils/financialReport';
 import {
   calculateDailySummary,
   calculateModalBalance,
@@ -145,45 +141,6 @@ export function ProfitView({
 
   const periodLabel =
     periodMode === 'daily' ? formatDateShort(selectedDate) : formatMonthLabel(selectedMonth);
-
-  const downloadCsv = (csv: string, filename: string) => {
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleExportReport = () => {
-    const csv = buildFinancialReportCsv({
-      mode: periodMode,
-      periodLabel,
-      summary: activeSummary,
-      dailyBreakdown: periodMode === 'monthly' ? monthlySummary.dailyBreakdown : [],
-      transactions: periodTransactionsAll,
-      printedBy: currentUser.displayName,
-      printedAt: new Date(nowMs).toLocaleString('id-ID'),
-      modalBalance: modalBalance.balance,
-    });
-    downloadCsv(
-      csv,
-      periodMode === 'daily'
-        ? `laporan-harian-tirta-kamulyan-${selectedDate}.csv`
-        : `laporan-bulanan-tirta-kamulyan-${selectedMonth}.csv`
-    );
-  };
-
-  const handleExportDetail = () => {
-    const csv = buildTransactionDetailCsv(periodTransactions);
-    downloadCsv(
-      csv,
-      periodMode === 'daily'
-        ? `detail-transaksi-tirta-kamulyan-${selectedDate}.csv`
-        : `detail-transaksi-tirta-kamulyan-${selectedMonth}.csv`
-    );
-  };
 
   const handleExportPdf = async () => {
     setIsExportingPdf(true);
@@ -587,24 +544,6 @@ export function ProfitView({
             >
               <FileText className="w-4 h-4" />
               {isExportingPdf ? 'Menyiapkan PDF...' : 'Cetak PDF'}
-            </button>
-            <button
-              type="button"
-              onClick={handleExportReport}
-              disabled={periodTransactionsAll.length === 0}
-              className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-sm font-semibold text-slate-800 inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              Ekspor Laporan (CSV)
-            </button>
-            <button
-              type="button"
-              onClick={handleExportDetail}
-              disabled={periodTransactions.length === 0}
-              className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-sm font-semibold text-slate-800 inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              Ekspor Detail Transaksi
             </button>
           </div>
         </div>
