@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Ban, Download, Trash2 } from 'lucide-react';
+import { Ban, Download, FileText, Trash2 } from 'lucide-react';
 import type { CashTransaction, UserAccount } from '../types/app';
 import { canCancelRecord, canDeletePermanently } from '../utils/auth';
 import {
@@ -109,6 +109,7 @@ export function ProfitView({
   const [cancelTarget, setCancelTarget] = useState<CashTransaction | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<CashTransaction | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const dailySummary = useMemo(
     () => calculateDailySummary(transactions, selectedDate),
@@ -182,6 +183,30 @@ export function ProfitView({
         ? `detail-transaksi-tirta-kamulyan-${selectedDate}.csv`
         : `detail-transaksi-tirta-kamulyan-${selectedMonth}.csv`
     );
+  };
+
+  const handleExportPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const { buildFinancialReportPdf } = await import('../utils/financialReportPdf');
+      const doc = buildFinancialReportPdf({
+        mode: periodMode,
+        periodLabel,
+        summary: activeSummary,
+        dailyBreakdown: periodMode === 'monthly' ? monthlySummary.dailyBreakdown : [],
+        transactions: periodTransactionsAll,
+        printedBy: currentUser.displayName,
+        printedAt: new Date(nowMs).toLocaleString('id-ID'),
+        modalBalance: modalBalance.balance,
+      });
+      doc.save(
+        periodMode === 'daily'
+          ? `laporan-harian-tirta-kamulyan-${selectedDate}.pdf`
+          : `laporan-bulanan-tirta-kamulyan-${selectedMonth}.pdf`
+      );
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   return (
@@ -556,12 +581,21 @@ export function ProfitView({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={handleExportReport}
-              disabled={periodTransactionsAll.length === 0}
+              onClick={handleExportPdf}
+              disabled={periodTransactionsAll.length === 0 || isExportingPdf}
               className="min-h-[44px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
+              <FileText className="w-4 h-4" />
+              {isExportingPdf ? 'Menyiapkan PDF...' : 'Cetak PDF'}
+            </button>
+            <button
+              type="button"
+              onClick={handleExportReport}
+              disabled={periodTransactionsAll.length === 0}
+              className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-sm font-semibold text-slate-800 inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            >
               <Download className="w-4 h-4" />
-              Ekspor Laporan
+              Ekspor Laporan (CSV)
             </button>
             <button
               type="button"
