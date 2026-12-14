@@ -1,15 +1,17 @@
 import type {
   AppBackupData,
   CashTransaction,
+  FishingEvent,
   SpotSession,
   TariffSettings,
   UserAccount,
 } from '../types/app';
-import { DEFAULT_TARIFF, getCategoryLabel, toLocalDateKey } from '../utils/billing';
+import { DEFAULT_TARIFF } from '../utils/billing';
 
 const STORAGE_KEYS = {
   sessions: 'tk_spot_sessions_v1',
   transactions: 'tk_cash_transactions_v1',
+  events: 'tk_events_v1',
   tariff: 'tk_tariff_settings_v1',
   currentUser: 'tk_active_user_v1',
   explicitLocalMode: 'tk_explicit_local_mode_v1',
@@ -20,6 +22,8 @@ export interface DataRepository {
   saveSessions(sessions: SpotSession[]): void;
   loadTransactions(): CashTransaction[];
   saveTransactions(transactions: CashTransaction[]): void;
+  loadEvents(): FishingEvent[];
+  saveEvents(events: FishingEvent[]): void;
   loadTariff(): TariffSettings;
   saveTariff(tariff: TariffSettings): void;
   loadCurrentUser(): UserAccount | null;
@@ -71,12 +75,25 @@ export class LocalStorageRepository implements DataRepository {
     safeWriteJson(STORAGE_KEYS.transactions, transactions);
   }
 
+  loadEvents(): FishingEvent[] {
+    const parsed = safeReadJson<FishingEvent[]>(STORAGE_KEYS.events, []);
+    return Array.isArray(parsed) ? parsed : [];
+  }
+
+  saveEvents(events: FishingEvent[]): void {
+    safeWriteJson(STORAGE_KEYS.events, events);
+  }
+
   loadTariff(): TariffSettings {
     const parsed = safeReadJson<Partial<TariffSettings> | null>(STORAGE_KEYS.tariff, null);
     if (!parsed || typeof parsed.hourlyRate !== 'number') {
       return { ...DEFAULT_TARIFF };
     }
     return {
+      dailyTicketPrice:
+        typeof parsed.dailyTicketPrice === 'number'
+          ? parsed.dailyTicketPrice
+          : DEFAULT_TARIFF.dailyTicketPrice,
       hourlyRate: parsed.hourlyRate,
       minimumMinutes: typeof parsed.minimumMinutes === 'number' ? parsed.minimumMinutes : DEFAULT_TARIFF.minimumMinutes,
       roundingIntervalMinutes:
@@ -139,6 +156,7 @@ export class LocalStorageRepository implements DataRepository {
       sessions: this.loadSessions(),
       transactions: this.loadTransactions(),
       tariff: this.loadTariff(),
+      events: this.loadEvents(),
     };
   }
 
@@ -151,6 +169,10 @@ export class LocalStorageRepository implements DataRepository {
     const tariff: TariffSettings =
       parsed.tariff && typeof parsed.tariff.hourlyRate === 'number'
         ? {
+            dailyTicketPrice:
+              typeof parsed.tariff.dailyTicketPrice === 'number'
+                ? parsed.tariff.dailyTicketPrice
+                : DEFAULT_TARIFF.dailyTicketPrice,
             hourlyRate: parsed.tariff.hourlyRate,
             minimumMinutes:
               typeof parsed.tariff.minimumMinutes === 'number'
@@ -175,8 +197,11 @@ export class LocalStorageRepository implements DataRepository {
           }
         : { ...DEFAULT_TARIFF };
 
+    const events: FishingEvent[] = Array.isArray(parsed.events) ? parsed.events : [];
+
     this.saveSessions(parsed.sessions);
     this.saveTransactions(parsed.transactions);
+    this.saveEvents(events);
     this.saveTariff(tariff);
 
     return {
@@ -185,68 +210,16 @@ export class LocalStorageRepository implements DataRepository {
       sessions: parsed.sessions,
       transactions: parsed.transactions,
       tariff,
+      events,
     };
   }
 
   clearAllData(): void {
     localStorage.removeItem(STORAGE_KEYS.sessions);
     localStorage.removeItem(STORAGE_KEYS.transactions);
+    localStorage.removeItem(STORAGE_KEYS.events);
     localStorage.removeItem(STORAGE_KEYS.tariff);
   }
 }
 
 export const storageRepository: DataRepository = new LocalStorageRepository();
-
-export function buildTransactionsCsv(transactions: CashTransaction[]): string {
-  const header = [
-    'Tanggal',
-    'Waktu',
-    'Jenis',
-    'Kategori',
-    'Keterangan',
-    'Berat (kg)',
-    'Jumlah (ekor)',
-    'Lapak',
-    'Nominal',
-    'Status',
-    'Dicatat Oleh',
-    'Dibatalkan Oleh',
-    'Alasan Batal',
-  ];
-
-  const escapeCsv = (val: string | number | null | undefined) => {
-    const str = String(val ?? '');
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
-  const rows = transactions.map((tx) => {
-    const d = new Date(tx.createdAt);
-    const time = d.toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-    return [
-      toLocalDateKey(tx.createdAt),
-      time,
-      tx.type === 'income' ? 'Uang Masuk' : 'Uang Keluar / Modal',
-      getCategoryLabel(tx.category),
-      tx.description,
-      tx.weightKg ?? '',
-      tx.fishCount ?? '',
-      tx.spotNumber ? `Lapak ${tx.spotNumber}` : '',
-      tx.amount,
-      tx.status === 'active' ? 'Aktif' : 'Dibatalkan',
-      tx.recordedBy,
-      tx.cancelledBy ?? '',
-      tx.cancelReason ?? '',
-    ]
-      .map(escapeCsv)
-      .join(',');
-  });
-
-  return [header.join(','), ...rows].join('\n');
-}

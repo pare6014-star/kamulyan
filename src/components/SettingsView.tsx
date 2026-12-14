@@ -16,7 +16,7 @@ import {
 import type { RegisteredOperator } from '../repositories/firestoreRepository';
 import type { TariffSettings, UserAccount } from '../types/app';
 import { canEditTariff } from '../utils/auth';
-import { calculateTicketCharge, formatRupiah } from '../utils/billing';
+import { formatRupiah } from '../utils/billing';
 import { BottomSheet } from './BottomSheet';
 import { PageBanner } from './PageBanner';
 
@@ -64,9 +64,7 @@ export function SettingsView({
   onLogout,
 }: SettingsViewProps) {
   const isMaster = canEditTariff(currentUser);
-  const [hourlyRateInput, setHourlyRateInput] = useState(String(tariff.hourlyRate));
-  const [minMinutesInput, setMinMinutesInput] = useState(String(tariff.minimumMinutes));
-  const [roundingInput, setRoundingInput] = useState(String(tariff.roundingIntervalMinutes));
+  const [dailyPriceInput, setDailyPriceInput] = useState(String(tariff.dailyTicketPrice));
   const [fishPriceInput, setFishPriceInput] = useState(String(tariff.fishPricePerKg));
   const [tariffError, setTariffError] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -76,51 +74,27 @@ export function SettingsView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    setHourlyRateInput(String(tariff.hourlyRate));
-    setMinMinutesInput(String(tariff.minimumMinutes));
-    setRoundingInput(String(tariff.roundingIntervalMinutes));
+    setDailyPriceInput(String(tariff.dailyTicketPrice));
     setFishPriceInput(String(tariff.fishPricePerKg));
-  }, [
-    tariff.hourlyRate,
-    tariff.minimumMinutes,
-    tariff.roundingIntervalMinutes,
-    tariff.fishPricePerKg,
-  ]);
+  }, [tariff.dailyTicketPrice, tariff.fishPricePerKg]);
 
   const previewTariff: TariffSettings = {
-    hourlyRate: Math.max(0, Number(hourlyRateInput) || 0),
-    minimumMinutes: Math.max(1, Number(minMinutesInput) || 60),
-    roundingIntervalMinutes: Math.max(1, Number(roundingInput) || 30),
+    ...tariff,
+    dailyTicketPrice: Math.max(0, Number(dailyPriceInput) || 0),
     fishPricePerKg: Math.max(0, Number(fishPriceInput) || 0),
     updatedBy: currentUser.displayName,
     updatedAt: new Date().toISOString(),
   };
 
-  const sample80Min = calculateTicketCharge(
-    '2026-12-03T08:00:00.000Z',
-    '2026-12-03T09:20:00.000Z',
-    previewTariff
-  );
-
   const handleTariffSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!isMaster) return;
 
-    const rate = Number(hourlyRateInput);
-    const minM = Number(minMinutesInput);
-    const roundM = Number(roundingInput);
+    const dailyPrice = Number(dailyPriceInput);
     const fishPrice = Number(fishPriceInput);
 
-    if (!Number.isFinite(rate) || rate < 0) {
-      setTariffError('Tarif per jam tidak valid.');
-      return;
-    }
-    if (!Number.isFinite(minM) || minM < 1) {
-      setTariffError('Durasi minimal harus minimal 1 menit.');
-      return;
-    }
-    if (!Number.isFinite(roundM) || roundM < 1) {
-      setTariffError('Interval pembulatan harus minimal 1 menit.');
+    if (!Number.isFinite(dailyPrice) || dailyPrice < 0) {
+      setTariffError('Harga tiket harian tidak valid.');
       return;
     }
     if (!Number.isFinite(fishPrice) || fishPrice < 1) {
@@ -130,9 +104,8 @@ export function SettingsView({
 
     setTariffError('');
     onSaveTariff({
-      hourlyRate: Math.round(rate),
-      minimumMinutes: Math.round(minM),
-      roundingIntervalMinutes: Math.round(roundM),
+      ...tariff,
+      dailyTicketPrice: Math.round(dailyPrice),
       fishPricePerKg: Math.round(fishPrice),
       updatedBy: currentUser.displayName,
       updatedAt: new Date().toISOString(),
@@ -381,71 +354,33 @@ export function SettingsView({
       <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
         <div>
           <h3 className="text-base font-bold text-slate-900">
-            Pengaturan Tarif &amp; Harga Ikan
+            Pengaturan Harga Tiket &amp; Ikan
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             {isMaster
-              ? 'Atur tarif tiket per jam dan harga ikan per kg untuk perhitungan otomatis'
-              : 'Hanya Master (admin1) yang dapat mengubah tarif tiket dan harga ikan'}
+              ? 'Atur harga tiket harian dan harga ikan per kg untuk perhitungan otomatis'
+              : 'Hanya Master (admin1) yang dapat mengubah harga tiket dan harga ikan'}
           </p>
         </div>
 
         <form onSubmit={handleTariffSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label
-                htmlFor="tariff-hourly"
+                htmlFor="tariff-daily"
                 className="block text-sm font-semibold text-slate-700 mb-1.5"
               >
-                Tarif per Jam (Rp)
+                Harga Tiket Harian (Rp)
               </label>
               <input
-                id="tariff-hourly"
+                id="tariff-daily"
                 type="text"
                 inputMode="numeric"
                 disabled={!isMaster}
-                value={hourlyRateInput}
-                onChange={(e) => setHourlyRateInput(e.target.value.replace(/[^\d]/g, ''))}
+                value={dailyPriceInput}
+                onChange={(e) => setDailyPriceInput(e.target.value.replace(/[^\d]/g, ''))}
                 className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white disabled:bg-slate-50 disabled:text-slate-500 text-base font-mono tabular-nums text-slate-900 focus:outline-none focus:border-teal-700"
               />
-            </div>
-
-            <div>
-              <label
-                htmlFor="tariff-min"
-                className="block text-sm font-semibold text-slate-700 mb-1.5"
-              >
-                Minimal Tagih (Menit)
-              </label>
-              <input
-                id="tariff-min"
-                type="text"
-                inputMode="numeric"
-                disabled={!isMaster}
-                value={minMinutesInput}
-                onChange={(e) => setMinMinutesInput(e.target.value.replace(/[^\d]/g, ''))}
-                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white disabled:bg-slate-50 disabled:text-slate-500 text-base font-mono tabular-nums text-slate-900 focus:outline-none focus:border-teal-700"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="tariff-round"
-                className="block text-sm font-semibold text-slate-700 mb-1.5"
-              >
-                Kelipatan Hitung (Menit)
-              </label>
-              <select
-                id="tariff-round"
-                disabled={!isMaster}
-                value={roundingInput}
-                onChange={(e) => setRoundingInput(e.target.value)}
-                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 bg-white disabled:bg-slate-50 disabled:text-slate-500 text-base font-mono tabular-nums text-slate-900 focus:outline-none focus:border-teal-700"
-              >
-                <option value="15">Per 15 menit</option>
-                <option value="30">Per 30 menit</option>
-                <option value="60">Per 60 menit (1 jam)</option>
-              </select>
             </div>
 
             <div>
@@ -468,9 +403,9 @@ export function SettingsView({
           </div>
 
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs sm:text-sm text-slate-700 flex flex-wrap items-center justify-between gap-2">
-            <span>Simulasi mancing 1 jam 20 menit:</span>
+            <span>Tiket harian dibayar di awal:</span>
             <span className="font-bold font-mono tabular-nums text-teal-700">
-              Ditagih {sample80Min.billedMinutes} menit = {formatRupiah(sample80Min.fee)}
+              {formatRupiah(previewTariff.dailyTicketPrice)} / pemancing
             </span>
           </div>
 

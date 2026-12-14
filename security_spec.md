@@ -1,15 +1,17 @@
 # Security Specification & Threat Model — Tirta Kamulyan
 
 ## 1. Data Invariants
-1. **Identity Integrity**: Every document created in `spot_sessions`, `cash_transactions`, or `tariff_settings` must record `ownerUid == request.auth.uid`, and `ownerUid` and `createdAt`/`serverCreatedAt` are immutable after creation.
+1. **Identity Integrity**: Every document created in `spot_sessions`, `cash_transactions`, `events`, or `tariff_settings` must record `ownerUid == request.auth.uid`, and `ownerUid` and `createdAt`/`serverCreatedAt` are immutable after creation.
 2. **Verified Users Only**: All read and write operations require `request.auth != null && request.auth.token.email_verified == true`.
 3. **Privilege Separation (Master vs Kasir)**:
    - Self-registration in `/users/{userId}` can only create `role: 'kasir'` (unless verified Master bootstraps `/admins/{uid}`).
-   - `Kasir` cannot write to `/admins/{userId}` or `/tariff_settings/{settingId}`, and cannot permanently `delete` `spot_sessions` or `cash_transactions`.
+   - `Kasir` cannot write to `/admins/{userId}` or `/tariff_settings/{settingId}`, and cannot permanently `delete` `spot_sessions`, `cash_transactions`, or `events`.
+   - `Kasir` can create and update `events` (create event, add/remove participants, cancel) but cannot permanently delete them.
    - `Kasir` can only update active `spot_sessions` (checkout, move spot, cancel) or active `cash_transactions` (cancel) with strict `affectedKeys().hasOnly(...)` action allowlists.
 4. **Terminal State Locking**: Once a `spot_sessions` document is `completed` or `cancelled`, or a `cash_transactions` document is `cancelled`, non-Master operators cannot mutate it again.
 5. **Relational & Temporal Integrity**:
-   - Ticket `cash_transactions` referencing `sessionId` must reference an existing or atomically written `spot_sessions/{sessionId}`.
+   - Ticket and event `cash_transactions` referencing `sessionId` must reference an existing or atomically written `spot_sessions/{sessionId}`.
+   - Event participants must reference valid session and transaction IDs, and each event transaction carries category `tiket_event`.
    - Server timestamps (`createdAt`, `updatedAt`, `serverCreatedAt`, `serverUpdatedAt`) must equal `request.time`.
 6. **PII Isolation & Query Boundaries**:
    - Email addresses reside exclusively in `/users/{userId}/private/{docId}` readable/writable only by owner or Master.

@@ -22,11 +22,13 @@ import { auth } from './lib/firebase';
 import {
   cancelCashTransactionInFirestore,
   cancelSpotSessionInFirestore,
-  checkOutSpotSessionInFirestore,
   clearAllDataInFirestore,
+  completeSpotSessionInFirestore,
   createCashTransactionInFirestore,
-  createSpotSessionInFirestore,
+  createFishingEventInFirestore,
+  createTicketPurchaseInFirestore,
   deleteCashTransactionFromFirestore,
+  deleteFishingEventFromFirestore,
   deleteSpotSessionFromFirestore,
   ensureUserProfileInFirestore,
   importBackupToFirestore,
@@ -34,10 +36,12 @@ import {
   saveTariffSettingsInFirestore,
   saveTeamOperatorsAndSyncDocs,
   subscribeCashTransactions,
+  subscribeFishingEvents,
   subscribeRegisteredUsers,
   subscribeSpotSessions,
   subscribeTariffSettings,
   subscribeTeamOperatorUids,
+  updateFishingEventInFirestore,
   type FirestoreUserContext,
   type RegisteredOperator,
 } from './repositories/firestoreRepository';
@@ -46,6 +50,7 @@ import type {
   ActiveTab,
   AppBackupData,
   CashTransaction,
+  FishingEvent,
   SpotSession,
   TariffSettings,
   TransactionCategory,
@@ -66,7 +71,8 @@ const NAV_ITEMS: { id: ActiveTab; label: string; mobileLabel: string }[] = [
 function countUnsyncedLocalRecords(): number {
   const localSessions = storageRepository.loadSessions();
   const localTxs = storageRepository.loadTransactions();
-  return localSessions.length + localTxs.length;
+  const localEvents = storageRepository.loadEvents();
+  return localSessions.length + localTxs.length + localEvents.length;
 }
 
 export default function App() {
@@ -90,6 +96,9 @@ export default function App() {
   );
   const [transactions, setTransactions] = useState<CashTransaction[]>(() =>
     storageRepository.isExplicitLocalMode() ? storageRepository.loadTransactions() : []
+  );
+  const [events, setEvents] = useState<FishingEvent[]>(() =>
+    storageRepository.isExplicitLocalMode() ? storageRepository.loadEvents() : []
   );
   const [tariff, setTariff] = useState<TariffSettings>(() =>
     storageRepository.isExplicitLocalMode()
@@ -206,6 +215,15 @@ export default function App() {
       },
       handleSubError
     );
+    const unsubEvents = subscribeFishingEvents(
+      uid,
+      isBootstrap,
+      (nextEvents) => {
+        setEvents(nextEvents);
+        setSyncError(null);
+      },
+      handleSubError
+    );
     const unsubTeam = subscribeTeamOperatorUids((uids) => {
       setTeamOperatorUids(uids);
     });
@@ -220,6 +238,7 @@ export default function App() {
       unsubSessions();
       unsubTransactions();
       unsubTariff();
+      unsubEvents();
       unsubTeam();
       unsubUsers();
     };
@@ -248,6 +267,7 @@ export default function App() {
     storageRepository.saveCurrentUser(user);
     setSessions(storageRepository.loadSessions());
     setTransactions(storageRepository.loadTransactions());
+    setEvents(storageRepository.loadEvents());
     setTariff(storageRepository.loadTariff());
     setCurrentUser(user);
     setActiveTab('spots');
@@ -268,6 +288,7 @@ export default function App() {
     setCurrentUser(null);
     setSessions([]);
     setTransactions([]);
+    setEvents([]);
     setTariff({ ...DEFAULT_TARIFF });
     setSyncError(null);
   };
@@ -276,8 +297,9 @@ export default function App() {
     if (!cloudContext) return;
     const localSessions = storageRepository.loadSessions();
     const localTxs = storageRepository.loadTransactions();
+    const localEvents = storageRepository.loadEvents();
     const localTariff = storageRepository.loadTariff();
-    const total = localSessions.length + localTxs.length;
+    const total = localSessions.length + localTxs.length + localEvents.length;
     if (total === 0) {
       setLocalUnsyncedCount(0);
       return;
@@ -287,8 +309,10 @@ export default function App() {
     try {
       const existingSessionIds = new Set(sessions.map((s) => s.id));
       const existingTxIds = new Set(transactions.map((t) => t.id));
+      const existingEventIds = new Set(events.map((e) => e.id));
       const sessionsToUpload = localSessions.filter((s) => !existingSessionIds.has(s.id));
       const txsToUpload = localTxs.filter((t) => !existingTxIds.has(t.id));
+      const eventsToUpload = localEvents.filter((e) => !existingEventIds.has(e.id));
 
       await importBackupToFirestore(
         {
@@ -297,6 +321,7 @@ export default function App() {
           sessions: sessionsToUpload,
           transactions: txsToUpload,
           tariff: localTariff,
+          events: eventsToUpload,
         },
         cloudContext.account.id,
         teamOperatorUids,
@@ -324,7 +349,8 @@ export default function App() {
         cloudContext.account.displayName,
         sessions,
         transactions,
-        tariff
+        tariff,
+        events
       );
       setTeamOperatorUids(synced);
       showToast('Daftar perangkat kasir & data Cloud berhasil disinkronkan');
@@ -335,7 +361,43 @@ export default function App() {
     }
   };
 
-  const handleCheckIn = async (spotNumber: number, anglerName: string, note: string) => {
+  const findActiveTicketTx = (sessionId: string) =>
+    transactions.find(
+      (tx) =>
+        tx.sessionId === sessionId && tx.category === 'ticket' && tx.status === 'active'
+    ) ?? null;
+
+  const buildEventTransaction = (
+    eventName: string,
+    session: SpotSession,
+    amount: number,
+    createdAt: string
+  ): CashTransaction => ({
+    id: createRecordId('tx'),
+    type: 'income',
+    category: 'tiket_event',
+    amount,
+    weightKg: null,
+    fishCount: null,
+    description: `Tiket Event ${eventName} - ${
+      session.anglerName || `Lapak #${session.spotNumber}`
+    }`,
+    spotNumber: session.spotNumber,
+    sessionId: session.id,
+    status: 'active',
+    createdAt,
+    recordedBy: currentUser?.displayName ?? 'Kasir',
+    cancelledBy: null,
+    cancelledAt: null,
+    cancelReason: null,
+  });
+
+  const handleCheckIn = async (
+    spotNumber: number,
+    anglerName: string,
+    note: string,
+    ticketFee: number
+  ) => {
     if (!currentUser) return;
     const alreadyActive = sessions.some(
       (s) => s.spotNumber === spotNumber && s.status === 'active'
@@ -345,15 +407,18 @@ export default function App() {
       return;
     }
 
+    const nowIso = new Date().toISOString();
+    const sessionId = createRecordId('ses');
+    const fee = Math.max(0, Math.round(ticketFee));
     const newSession: SpotSession = {
-      id: createRecordId('ses'),
+      id: sessionId,
       spotNumber,
       anglerName,
       note,
-      startedAt: new Date().toISOString(),
+      startedAt: nowIso,
       endedAt: null,
       status: 'active',
-      ticketFee: 0,
+      ticketFee: fee,
       billedMinutes: 0,
       checkedInBy: currentUser.displayName,
       checkedOutBy: null,
@@ -361,50 +426,18 @@ export default function App() {
       cancelledAt: null,
       cancelReason: null,
     };
-
-    if (cloudContext) {
-      try {
-        await createSpotSessionInFirestore(
-          newSession,
-          cloudContext.account.id,
-          teamOperatorUids
-        );
-        setNowMs(Date.now());
-        showToast(`Lapak #${spotNumber} mulai mancing (${currentUser.displayName})`);
-      } catch {
-        showToast('Gagal menyimpan sesi lapak ke Cloud. Periksa koneksi lalu coba lagi.');
-      }
-      return;
-    }
-
-    const nextSessions = [newSession, ...sessions];
-    setSessions(nextSessions);
-    storageRepository.saveSessions(nextSessions);
-    setLocalUnsyncedCount(countUnsyncedLocalRecords());
-    setNowMs(Date.now());
-    showToast(`Lapak #${spotNumber} dicatat di Mode Lokal`);
-  };
-
-  const handleCheckOut = async (
-    sessionId: string,
-    finalFee: number,
-    billedMinutes: number
-  ) => {
-    if (!currentUser) return;
-    const target = sessions.find((s) => s.id === sessionId && s.status === 'active');
-    if (!target) return;
-
-    const nowIso = new Date().toISOString();
     const ticketTx: CashTransaction = {
       id: createRecordId('tx'),
       type: 'income',
       category: 'ticket',
-      amount: finalFee,
-      description: target.anglerName
-        ? `Tiket Lapak #${target.spotNumber} (${target.anglerName})`
-        : `Tiket Lapak #${target.spotNumber}`,
-      spotNumber: target.spotNumber,
-      sessionId: target.id,
+      amount: fee,
+      weightKg: null,
+      fishCount: null,
+      description: anglerName
+        ? `Tiket Harian Lapak #${spotNumber} (${anglerName})`
+        : `Tiket Harian Lapak #${spotNumber}`,
+      spotNumber,
+      sessionId,
       status: 'active',
       createdAt: nowIso,
       recordedBy: currentUser.displayName,
@@ -415,20 +448,82 @@ export default function App() {
 
     if (cloudContext) {
       try {
-        await checkOutSpotSessionInFirestore(
-          target.id,
-          nowIso,
-          finalFee,
-          billedMinutes,
-          currentUser.displayName,
+        await createTicketPurchaseInFirestore(
+          newSession,
           ticketTx,
           cloudContext.account.id,
           teamOperatorUids
         );
         setNowMs(Date.now());
-        showToast(`Lapak #${target.spotNumber} dibayar ${formatRupiah(finalFee)}`);
+        showToast(
+          `Lapak #${spotNumber} aktif · tiket ${formatRupiah(fee)} dibayar di awal`
+        );
       } catch {
-        showToast('Gagal menyelesaikan pembayaran tiket di Cloud. Silakan coba lagi.');
+        showToast('Gagal menyimpan tiket ke Cloud. Periksa koneksi lalu coba lagi.');
+      }
+      return;
+    }
+
+    const nextSessions = [newSession, ...sessions];
+    const nextTransactions = [ticketTx, ...transactions];
+    setSessions(nextSessions);
+    setTransactions(nextTransactions);
+    storageRepository.saveSessions(nextSessions);
+    storageRepository.saveTransactions(nextTransactions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
+    setNowMs(Date.now());
+    showToast(`Lapak #${spotNumber} aktif · tiket ${formatRupiah(fee)} dicatat (Mode Lokal)`);
+  };
+
+  const handleCheckOut = async (sessionId: string) => {
+    if (!currentUser) return;
+    const target = sessions.find((s) => s.id === sessionId && s.status === 'active');
+    if (!target) return;
+
+    const nowIso = new Date().toISOString();
+    const legacyCharge = target.ticketFee <= 0;
+    const legacyFee = legacyCharge ? Math.max(0, Math.round(tariff.dailyTicketPrice)) : 0;
+    const legacyTx: CashTransaction | null = legacyCharge
+      ? {
+          id: createRecordId('tx'),
+          type: 'income',
+          category: 'ticket',
+          amount: legacyFee,
+          weightKg: null,
+          fishCount: null,
+          description: target.anglerName
+            ? `Tiket Harian Lapak #${target.spotNumber} (${target.anglerName})`
+            : `Tiket Harian Lapak #${target.spotNumber}`,
+          spotNumber: target.spotNumber,
+          sessionId: target.id,
+          status: 'active',
+          createdAt: nowIso,
+          recordedBy: currentUser.displayName,
+          cancelledBy: null,
+          cancelledAt: null,
+          cancelReason: null,
+        }
+      : null;
+
+    if (cloudContext) {
+      try {
+        await completeSpotSessionInFirestore(
+          target.id,
+          nowIso,
+          currentUser.displayName,
+          legacyTx,
+          cloudContext.account.id,
+          teamOperatorUids,
+          legacyTx ? legacyFee : null
+        );
+        setNowMs(Date.now());
+        showToast(
+          legacyTx
+            ? `Lapak #${target.spotNumber} selesai · tiket lama ${formatRupiah(legacyFee)} ditagih`
+            : `Lapak #${target.spotNumber} selesai · tiket dikembalikan`
+        );
+      } catch {
+        showToast('Gagal menyelesaikan tiket di Cloud. Silakan coba lagi.');
       }
       return;
     }
@@ -439,20 +534,25 @@ export default function App() {
             ...s,
             status: 'completed' as const,
             endedAt: nowIso,
-            ticketFee: finalFee,
-            billedMinutes,
+            ticketFee: legacyTx ? legacyFee : s.ticketFee,
             checkedOutBy: currentUser.displayName,
           }
         : s
     );
-    const nextTransactions = [ticketTx, ...transactions];
+    const nextTransactions = legacyTx ? [legacyTx, ...transactions] : transactions;
     setSessions(nextSessions);
     setTransactions(nextTransactions);
     storageRepository.saveSessions(nextSessions);
-    storageRepository.saveTransactions(nextTransactions);
+    if (legacyTx) {
+      storageRepository.saveTransactions(nextTransactions);
+    }
     setLocalUnsyncedCount(countUnsyncedLocalRecords());
     setNowMs(Date.now());
-    showToast(`Lapak #${target.spotNumber} dibayar ${formatRupiah(finalFee)} (Mode Lokal)`);
+    showToast(
+      legacyTx
+        ? `Lapak #${target.spotNumber} selesai · tiket lama ${formatRupiah(legacyFee)} ditagih (Mode Lokal)`
+        : `Lapak #${target.spotNumber} selesai · tiket dikembalikan (Mode Lokal)`
+    );
   };
 
   const handleMoveSpot = async (sessionId: string, targetSpotNumber: number) => {
@@ -465,9 +565,16 @@ export default function App() {
       return;
     }
 
+    const ticketTx = findActiveTicketTx(sessionId);
     if (cloudContext) {
       try {
-        await moveSpotSessionInFirestore(sessionId, targetSpotNumber);
+        await moveSpotSessionInFirestore(
+          sessionId,
+          targetSpotNumber,
+          ticketTx,
+          cloudContext.account.id,
+          teamOperatorUids
+        );
         showToast(`Berhasil pindah ke Lapak #${targetSpotNumber}`);
       } catch {
         showToast('Gagal memindahkan lapak. Silakan coba lagi.');
@@ -480,8 +587,27 @@ export default function App() {
         ? { ...s, spotNumber: targetSpotNumber }
         : s
     );
+    let nextTransactions = transactions;
+    if (ticketTx) {
+      const nameMatch = ticketTx.description.match(/\((.*)\)/);
+      nextTransactions = transactions.map((tx) =>
+        tx.id === ticketTx.id
+          ? {
+              ...tx,
+              spotNumber: targetSpotNumber,
+              description: `Tiket Harian Lapak #${targetSpotNumber}${
+                nameMatch ? ` (${nameMatch[1]})` : ''
+              }`,
+            }
+          : tx
+      );
+    }
     setSessions(nextSessions);
+    setTransactions(nextTransactions);
     storageRepository.saveSessions(nextSessions);
+    if (ticketTx) {
+      storageRepository.saveTransactions(nextTransactions);
+    }
     showToast(`Berhasil pindah ke Lapak #${targetSpotNumber}`);
   };
 
@@ -489,12 +615,14 @@ export default function App() {
     if (!currentUser || !canCancelRecord(currentUser)) return;
     const target = sessions.find((s) => s.id === sessionId && s.status === 'active');
     if (!target) return;
+    const ticketTx = findActiveTicketTx(sessionId);
 
     const nowIso = new Date().toISOString();
     if (cloudContext) {
       try {
         await cancelSpotSessionInFirestore(
           sessionId,
+          ticketTx?.id ?? null,
           currentUser.displayName,
           nowIso,
           reason
@@ -517,16 +645,31 @@ export default function App() {
           }
         : s
     );
+    const nextTransactions = transactions.map((tx) =>
+      tx.id === ticketTx?.id
+        ? {
+            ...tx,
+            status: 'cancelled' as const,
+            cancelledBy: currentUser.displayName,
+            cancelledAt: nowIso,
+            cancelReason: reason,
+          }
+        : tx
+    );
     setSessions(nextSessions);
+    setTransactions(nextTransactions);
     storageRepository.saveSessions(nextSessions);
+    storageRepository.saveTransactions(nextTransactions);
     showToast(`Sesi Lapak #${target.spotNumber} dibatalkan (riwayat tersimpan)`);
   };
 
   const handleDeleteSessionPermanently = async (sessionId: string) => {
     if (!currentUser || !canDeletePermanently(currentUser)) return;
+    const ticketTx =
+      transactions.find((tx) => tx.sessionId === sessionId && tx.category === 'ticket') ?? null;
     if (cloudContext) {
       try {
-        await deleteSpotSessionFromFirestore(sessionId);
+        await deleteSpotSessionFromFirestore(sessionId, ticketTx?.id ?? null);
         showToast('Riwayat sesi lapak dihapus permanen');
       } catch {
         showToast('Gagal menghapus riwayat sesi lapak.');
@@ -535,10 +678,306 @@ export default function App() {
     }
 
     const nextSessions = sessions.filter((s) => s.id !== sessionId);
+    const nextTransactions = ticketTx
+      ? transactions.filter((tx) => tx.id !== ticketTx.id)
+      : transactions;
     setSessions(nextSessions);
+    setTransactions(nextTransactions);
     storageRepository.saveSessions(nextSessions);
+    storageRepository.saveTransactions(nextTransactions);
     setLocalUnsyncedCount(countUnsyncedLocalRecords());
     showToast('Riwayat sesi lapak dihapus permanen');
+  };
+
+  const handleCreateEvent = async (payload: {
+    name: string;
+    eventDate: string;
+    ticketPrice: number;
+    note: string;
+    sessionIds: string[];
+  }) => {
+    if (!currentUser) return;
+    const nowIso = new Date().toISOString();
+    const chosenSessions = sessions.filter((s) => payload.sessionIds.includes(s.id));
+    if (chosenSessions.length === 0) {
+      showToast('Pilih minimal satu pemegang tiket sebagai peserta event.');
+      return;
+    }
+
+    const eventTxs = chosenSessions.map((session) =>
+      buildEventTransaction(payload.name, session, payload.ticketPrice, nowIso)
+    );
+    const participants = chosenSessions.map((session, index) => {
+      const dailyTx =
+        transactions.find(
+          (tx) =>
+            tx.sessionId === session.id &&
+            tx.category === 'ticket' &&
+            tx.status === 'active'
+        ) ?? null;
+      return {
+        sessionId: session.id,
+        spotNumber: session.spotNumber,
+        anglerName: session.anglerName,
+        ticketTransactionId: dailyTx?.id ?? '',
+        eventTransactionId: eventTxs[index].id,
+        amount: payload.ticketPrice,
+      };
+    });
+    const newEvent: FishingEvent = {
+      id: createRecordId('evt'),
+      name: payload.name,
+      eventDate: payload.eventDate,
+      ticketPrice: payload.ticketPrice,
+      note: payload.note,
+      status: 'active',
+      participants,
+      createdAt: nowIso,
+      createdBy: currentUser.displayName,
+      cancelledBy: null,
+      cancelledAt: null,
+      cancelReason: null,
+    };
+
+    if (cloudContext) {
+      try {
+        await createFishingEventInFirestore(
+          newEvent,
+          eventTxs,
+          cloudContext.account.id,
+          teamOperatorUids
+        );
+        setNowMs(Date.now());
+        showToast(`Event "${payload.name}" dibuat dengan ${participants.length} peserta`);
+      } catch {
+        showToast('Gagal membuat event di Cloud. Silakan coba lagi.');
+      }
+      return;
+    }
+
+    const nextEvents = [newEvent, ...events];
+    const nextTransactions = [...eventTxs, ...transactions];
+    setEvents(nextEvents);
+    setTransactions(nextTransactions);
+    storageRepository.saveEvents(nextEvents);
+    storageRepository.saveTransactions(nextTransactions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
+    setNowMs(Date.now());
+    showToast(
+      `Event "${payload.name}" dibuat dengan ${participants.length} peserta (Mode Lokal)`
+    );
+  };
+
+  const handleAddEventParticipants = async (eventId: string, sessionIds: string[]) => {
+    if (!currentUser) return;
+    const target = events.find((event) => event.id === eventId && event.status === 'active');
+    if (!target) return;
+    const existingIds = new Set(target.participants.map((p) => p.sessionId));
+    const newSessions = sessions.filter(
+      (session) => sessionIds.includes(session.id) && !existingIds.has(session.id)
+    );
+    if (newSessions.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    const eventTxs = newSessions.map((session) =>
+      buildEventTransaction(target.name, session, target.ticketPrice, nowIso)
+    );
+    const newParticipants = newSessions.map((session, index) => {
+      const dailyTx =
+        transactions.find(
+          (tx) =>
+            tx.sessionId === session.id &&
+            tx.category === 'ticket' &&
+            tx.status === 'active'
+        ) ?? null;
+      return {
+        sessionId: session.id,
+        spotNumber: session.spotNumber,
+        anglerName: session.anglerName,
+        ticketTransactionId: dailyTx?.id ?? '',
+        eventTransactionId: eventTxs[index].id,
+        amount: target.ticketPrice,
+      };
+    });
+    const nextEvent: FishingEvent = {
+      ...target,
+      participants: [...target.participants, ...newParticipants],
+    };
+
+    if (cloudContext) {
+      try {
+        await updateFishingEventInFirestore(
+          nextEvent,
+          eventTxs,
+          [],
+          cloudContext.account.id,
+          teamOperatorUids
+        );
+        showToast(`${newParticipants.length} peserta ditambahkan ke event "${target.name}"`);
+      } catch {
+        showToast('Gagal menambah peserta event.');
+      }
+      return;
+    }
+
+    const nextEvents = events.map((event) => (event.id === eventId ? nextEvent : event));
+    const nextTransactions = [...eventTxs, ...transactions];
+    setEvents(nextEvents);
+    setTransactions(nextTransactions);
+    storageRepository.saveEvents(nextEvents);
+    storageRepository.saveTransactions(nextTransactions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
+    showToast(`${newParticipants.length} peserta ditambahkan ke event "${target.name}"`);
+  };
+
+  const handleRemoveEventParticipant = async (eventId: string, sessionId: string) => {
+    if (!currentUser) return;
+    const target = events.find((event) => event.id === eventId && event.status === 'active');
+    if (!target) return;
+    const participant = target.participants.find((p) => p.sessionId === sessionId);
+    if (!participant) return;
+
+    const nowIso = new Date().toISOString();
+    const nextEvent: FishingEvent = {
+      ...target,
+      participants: target.participants.filter((p) => p.sessionId !== sessionId),
+    };
+    const cancelledTx = participant.eventTransactionId
+      ? ({
+          id: participant.eventTransactionId,
+          status: 'cancelled',
+          cancelledBy: currentUser.displayName,
+          cancelledAt: nowIso,
+          cancelReason: 'Peserta dikeluarkan dari event',
+        } as CashTransaction)
+      : null;
+
+    if (cloudContext) {
+      try {
+        await updateFishingEventInFirestore(
+          nextEvent,
+          [],
+          cancelledTx ? [cancelledTx] : [],
+          cloudContext.account.id,
+          teamOperatorUids
+        );
+        showToast('Peserta dikeluarkan dari event');
+      } catch {
+        showToast('Gagal mengeluarkan peserta event.');
+      }
+      return;
+    }
+
+    const nextEvents = events.map((event) => (event.id === eventId ? nextEvent : event));
+    const nextTransactions = cancelledTx
+      ? transactions.map((tx) =>
+          tx.id === cancelledTx.id
+            ? {
+                ...tx,
+                status: 'cancelled' as const,
+                cancelledBy: currentUser.displayName,
+                cancelledAt: nowIso,
+                cancelReason: 'Peserta dikeluarkan dari event',
+              }
+            : tx
+        )
+      : transactions;
+    setEvents(nextEvents);
+    setTransactions(nextTransactions);
+    storageRepository.saveEvents(nextEvents);
+    storageRepository.saveTransactions(nextTransactions);
+    showToast('Peserta dikeluarkan dari event');
+  };
+
+  const handleCancelEvent = async (eventId: string, reason: string) => {
+    if (!currentUser) return;
+    const target = events.find((event) => event.id === eventId && event.status === 'active');
+    if (!target) return;
+
+    const nowIso = new Date().toISOString();
+    const nextEvent: FishingEvent = {
+      ...target,
+      status: 'cancelled',
+      cancelledBy: currentUser.displayName,
+      cancelledAt: nowIso,
+      cancelReason: reason,
+    };
+    const cancelledTxs = target.participants
+      .filter((participant) => participant.eventTransactionId)
+      .map(
+        (participant) =>
+          ({
+            id: participant.eventTransactionId,
+            status: 'cancelled',
+            cancelledBy: currentUser.displayName,
+            cancelledAt: nowIso,
+            cancelReason: reason,
+          } as CashTransaction)
+      );
+
+    if (cloudContext) {
+      try {
+        await updateFishingEventInFirestore(
+          nextEvent,
+          [],
+          cancelledTxs,
+          cloudContext.account.id,
+          teamOperatorUids
+        );
+        showToast(`Event "${target.name}" dibatalkan`);
+      } catch {
+        showToast('Gagal membatalkan event.');
+      }
+      return;
+    }
+
+    const cancelledIds = new Set(cancelledTxs.map((tx) => tx.id));
+    const nextEvents = events.map((event) => (event.id === eventId ? nextEvent : event));
+    const nextTransactions = transactions.map((tx) =>
+      cancelledIds.has(tx.id)
+        ? {
+            ...tx,
+            status: 'cancelled' as const,
+            cancelledBy: currentUser.displayName,
+            cancelledAt: nowIso,
+            cancelReason: reason,
+          }
+        : tx
+    );
+    setEvents(nextEvents);
+    setTransactions(nextTransactions);
+    storageRepository.saveEvents(nextEvents);
+    storageRepository.saveTransactions(nextTransactions);
+    showToast(`Event "${target.name}" dibatalkan`);
+  };
+
+  const handleDeleteEventPermanently = async (eventId: string) => {
+    if (!currentUser || !canDeletePermanently(currentUser)) return;
+    const target = events.find((event) => event.id === eventId);
+    if (!target) return;
+    const eventTxIds = target.participants
+      .map((participant) => participant.eventTransactionId)
+      .filter((id): id is string => Boolean(id));
+
+    if (cloudContext) {
+      try {
+        await deleteFishingEventFromFirestore(eventId, eventTxIds);
+        showToast('Event dihapus permanen');
+      } catch {
+        showToast('Gagal menghapus event permanen.');
+      }
+      return;
+    }
+
+    const txIdSet = new Set(eventTxIds);
+    const nextEvents = events.filter((event) => event.id !== eventId);
+    const nextTransactions = transactions.filter((tx) => !txIdSet.has(tx.id));
+    setEvents(nextEvents);
+    setTransactions(nextTransactions);
+    storageRepository.saveEvents(nextEvents);
+    storageRepository.saveTransactions(nextTransactions);
+    setLocalUnsyncedCount(countUnsyncedLocalRecords());
+    showToast('Event dihapus permanen');
   };
 
   const handleAddTransaction = async (payload: {
@@ -664,7 +1103,7 @@ export default function App() {
           cloudContext.account.id,
           teamOperatorUids
         );
-        showToast(`Tarif diperbarui: ${formatRupiah(next.hourlyRate)}/jam`);
+        showToast(`Tarif diperbarui: tiket harian ${formatRupiah(next.dailyTicketPrice)}`);
       } catch {
         showToast('Gagal menyimpan pengaturan tarif.');
       }
@@ -673,7 +1112,9 @@ export default function App() {
 
     setTariff(next);
     storageRepository.saveTariff(next);
-    showToast(`Tarif diperbarui (Mode Lokal): ${formatRupiah(next.hourlyRate)}/jam`);
+    showToast(
+      `Tarif diperbarui (Mode Lokal): tiket harian ${formatRupiah(next.dailyTicketPrice)}`
+    );
   };
 
   const handleExportJsonBackup = () => {
@@ -684,6 +1125,7 @@ export default function App() {
           sessions,
           transactions,
           tariff,
+          events,
         }
       : storageRepository.exportBackup();
     const blob = new Blob([JSON.stringify(backup, null, 2)], {
@@ -708,8 +1150,15 @@ export default function App() {
         }
         const restoredTariff: TariffSettings =
           parsed.tariff && typeof parsed.tariff.hourlyRate === 'number'
-            ? parsed.tariff
+            ? {
+                ...parsed.tariff,
+                dailyTicketPrice:
+                  typeof parsed.tariff.dailyTicketPrice === 'number'
+                    ? parsed.tariff.dailyTicketPrice
+                    : DEFAULT_TARIFF.dailyTicketPrice,
+              }
             : { ...DEFAULT_TARIFF };
+        const restoredEvents: FishingEvent[] = Array.isArray(parsed.events) ? parsed.events : [];
         await importBackupToFirestore(
           {
             version: 1,
@@ -717,6 +1166,7 @@ export default function App() {
             sessions: parsed.sessions,
             transactions: parsed.transactions,
             tariff: restoredTariff,
+            events: restoredEvents,
           },
           cloudContext.account.id,
           teamOperatorUids
@@ -728,6 +1178,7 @@ export default function App() {
       const restored = storageRepository.importBackup(rawJson);
       setSessions(restored.sessions);
       setTransactions(restored.transactions);
+      setEvents(restored.events ?? []);
       setTariff(restored.tariff);
       setLocalUnsyncedCount(countUnsyncedLocalRecords());
       showToast('Data cadangan berhasil dipulihkan');
@@ -743,6 +1194,7 @@ export default function App() {
         await clearAllDataInFirestore(
           sessions,
           transactions,
+          events,
           cloudContext.account.id,
           teamOperatorUids
         );
@@ -756,6 +1208,7 @@ export default function App() {
     storageRepository.clearAllData();
     setSessions([]);
     setTransactions([]);
+    setEvents([]);
     setTariff({ ...DEFAULT_TARIFF });
     setLocalUnsyncedCount(0);
     showToast('Seluruh data lokal berhasil direset');
@@ -947,6 +1400,7 @@ export default function App() {
                 currentUser={currentUser}
                 sessions={sessions}
                 transactions={transactions}
+                events={events}
                 tariff={tariff}
                 nowMs={nowMs}
                 onCheckIn={handleCheckIn}
@@ -954,6 +1408,11 @@ export default function App() {
                 onMoveSpot={handleMoveSpot}
                 onCancelSession={handleCancelSession}
                 onDeleteSessionPermanently={handleDeleteSessionPermanently}
+                onCreateEvent={handleCreateEvent}
+                onAddEventParticipants={handleAddEventParticipants}
+                onRemoveEventParticipant={handleRemoveEventParticipant}
+                onCancelEvent={handleCancelEvent}
+                onDeleteEventPermanently={handleDeleteEventPermanently}
               />
             ) : null}
 

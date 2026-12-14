@@ -30,6 +30,7 @@ export type TransactionType = 'income' | 'expense';
 
 export type TransactionCategory =
   | 'ticket'
+  | 'tiket_event'
   | 'jual_ikan'
   | 'modal_ikan'
   | 'warung'
@@ -59,26 +60,60 @@ export interface CashTransaction {
 }
 
 export interface TariffSettings {
+  dailyTicketPrice: number;
+  fishPricePerKg: number;
+  // Legacy duration fields kept for Firestore compatibility with older documents.
   hourlyRate: number;
   minimumMinutes: number;
   roundingIntervalMinutes: number;
-  fishPricePerKg: number;
   updatedBy: string;
   updatedAt: string;
+}
+
+export interface EventParticipant {
+  sessionId: string;
+  spotNumber: number;
+  anglerName: string;
+  ticketTransactionId: string;
+  eventTransactionId: string;
+  amount: number;
+}
+
+export type FishingEventStatus = 'active' | 'cancelled';
+
+export interface FishingEvent {
+  id: string;
+  name: string;
+  eventDate: string; // YYYY-MM-DD (local time)
+  ticketPrice: number;
+  note: string;
+  status: FishingEventStatus;
+  participants: EventParticipant[];
+  createdAt: string; // ISO-8601
+  createdBy: string;
+  cancelledBy: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
 }
 
 export interface DailyProfitSummary {
   dateKey: string; // YYYY-MM-DD (local time)
   ticketIncome: number;
+  eventIncome: number;
   fishIncome: number;
   warungIncome: number;
   otherIncome: number;
   totalIncome: number;
   fishExpense: number;
   warungExpense: number;
+  feedExpense: number;
   operationalExpense: number;
+  otherExpense: number;
   modalExpense: number;
+  operatingExpense: number;
   totalExpense: number;
+  operatingProfit: number;
+  netCashFlow: number;
   netProfit: number;
   activeCount: number;
   cancelledCount: number;
@@ -87,15 +122,21 @@ export interface DailyProfitSummary {
 export interface MonthlyProfitSummary {
   monthKey: string; // YYYY-MM (local time)
   ticketIncome: number;
+  eventIncome: number;
   fishIncome: number;
   warungIncome: number;
   otherIncome: number;
   totalIncome: number;
   fishExpense: number;
   warungExpense: number;
+  feedExpense: number;
   operationalExpense: number;
+  otherExpense: number;
   modalExpense: number;
+  operatingExpense: number;
   totalExpense: number;
+  operatingProfit: number;
+  netCashFlow: number;
   netProfit: number;
   dailyBreakdown: DailyProfitSummary[];
 }
@@ -106,6 +147,7 @@ export interface AppBackupData {
   sessions: SpotSession[];
   transactions: CashTransaction[];
   tariff: TariffSettings;
+  events?: FishingEvent[];
 }
 
 export type ActiveTab = 'spots' | 'fish' | 'warung' | 'profit' | 'settings';

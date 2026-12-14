@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { FishingEvent } from '../types/app';
 import {
   BLUEPRINT_LIMITS,
   BOOTSTRAP_MASTER_EMAIL,
   clampSpotNumber,
   sanitizeCashTransactionPayload,
   sanitizeDocumentId,
+  sanitizeFishingEventPayload,
   sanitizeSpotSessionPayload,
   sanitizeTariffPayload,
   sanitizeTeamAccessPayload,
@@ -92,6 +94,7 @@ test('sanitizeCashTransactionPayload strips orphaned sessionId and rounds fishCo
 test('sanitizeTariffPayload enforces minimum bounds', () => {
   const sanitized = sanitizeTariffPayload(
     {
+      dailyTicketPrice: -1000,
       hourlyRate: -500,
       minimumMinutes: 0,
       roundingIntervalMinutes: 0,
@@ -102,6 +105,7 @@ test('sanitizeTariffPayload enforces minimum bounds', () => {
     'uid_master'
   );
 
+  assert.equal(sanitized.dailyTicketPrice, 0);
   assert.equal(sanitized.hourlyRate, 0);
   assert.equal(sanitized.minimumMinutes, 1);
   assert.equal(sanitized.roundingIntervalMinutes, 1);
@@ -118,4 +122,44 @@ test('sanitizeTeamAccessPayload deduplicates and bounds operatorUids', () => {
   assert.equal(sanitized.ownerUid, 'uid_master');
   assert.deepEqual(sanitized.operatorUids, ['uid_master', 'uid_kasir_1', 'uid_kasir_2']);
   assert.equal(sanitized.updatedBy, 'Master');
+});
+
+test('sanitizeFishingEventPayload bounds participants and normalizes amounts', () => {
+  const participants = Array.from({ length: 105 }, (_, index) => ({
+    sessionId: `ses_${index}!`,
+    spotNumber: 150,
+    anglerName: 'Pemancing '.repeat(30),
+    ticketTransactionId: `tx_${index}`,
+    eventTransactionId: `tx_evt_${index}`,
+    amount: -500,
+  }));
+
+  const sanitized = sanitizeFishingEventPayload(
+    {
+      id: 'evt_1',
+      name: 'Lomba Mancing',
+      eventDate: '2026-12-03',
+      ticketPrice: 25000,
+      note: '',
+      status: 'active',
+      participants,
+      createdAt: '2026-12-03T08:00:00.000Z',
+      createdBy: 'Kasir',
+      cancelledBy: null,
+      cancelledAt: null,
+      cancelReason: null,
+    } as FishingEvent,
+    'uid_master',
+    ['uid_master', 'uid_kasir']
+  );
+
+  assert.equal(sanitized.participants.length, BLUEPRINT_LIMITS.maxEventParticipants);
+  assert.equal(sanitized.participants[0].sessionId, 'ses_0_');
+  assert.equal(sanitized.participants[0].spotNumber, 100);
+  assert.equal(sanitized.participants[0].amount, 0);
+  assert.equal(sanitized.ticketPrice, 25000);
+  assert.equal(sanitized.status, 'active');
+  assert.equal(sanitized.sharedUids.includes('uid_master'), true);
+  assert.equal(sanitized.sharedUids.includes('uid_kasir'), true);
+  assert.equal(sanitized.cancelledBy, null);
 });

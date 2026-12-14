@@ -204,6 +204,7 @@
           "type": "string",
           "enum": [
             "ticket",
+            "tiket_event",
             "jual_ikan",
             "modal_ikan",
             "warung",
@@ -288,7 +289,7 @@
     },
     "TariffSettings": {
       "title": "TariffSettings",
-      "description": "Duration-based ticket pricing and fish price configuration managed by Master.",
+      "description": "Daily ticket price and fish price configuration managed by Master.",
       "type": "object",
       "properties": {
         "ownerUid": {
@@ -300,8 +301,14 @@
           "type": "array",
           "description": "Bounded list of authorized operator UIDs (max 10)."
         },
+        "dailyTicketPrice": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Harga tiket harian yang dibayar di awal (default Rp 30.000)."
+        },
         "hourlyRate": {
-          "type": "number"
+          "type": "number",
+          "description": "Legacy duration tariff kept for old documents."
         },
         "minimumMinutes": {
           "type": "integer"
@@ -331,12 +338,125 @@
       "required": [
         "ownerUid",
         "sharedUids",
+        "dailyTicketPrice",
         "hourlyRate",
         "minimumMinutes",
         "roundingIntervalMinutes",
         "updatedBy",
         "updatedAt",
         "serverUpdatedAt"
+      ]
+    },
+    "FishingEvent": {
+      "title": "FishingEvent",
+      "description": "Paid event ticket created by Master or Kasir for holders of that day's tickets.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sharedUids": {
+          "type": "array",
+          "description": "Bounded list of authorized operator UIDs (max 10)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "eventDate": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Tanggal event YYYY-MM-DD."
+        },
+        "ticketPrice": {
+          "type": "number",
+          "minimum": 0
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "cancelled"],
+          "maxLength": 20
+        },
+        "participants": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "sessionId": { "type": "string", "maxLength": 128 },
+              "spotNumber": { "type": "integer" },
+              "anglerName": { "type": "string", "maxLength": 100 },
+              "ticketTransactionId": { "type": "string", "maxLength": 128 },
+              "eventTransactionId": { "type": "string", "maxLength": 128 },
+              "amount": { "type": "number" }
+            },
+            "required": [
+              "sessionId",
+              "spotNumber",
+              "anglerName",
+              "ticketTransactionId",
+              "eventTransactionId",
+              "amount"
+            ]
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "cancelledBy": {
+          "type": "string",
+          "enum": ["Master", "Kasir"],
+          "maxLength": 32
+        },
+        "cancelledAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cancelReason": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "sharedUids",
+        "name",
+        "eventDate",
+        "ticketPrice",
+        "note",
+        "status",
+        "participants",
+        "createdAt",
+        "serverCreatedAt",
+        "updatedAt",
+        "createdBy"
       ]
     },
     "TeamAccess": {
@@ -399,11 +519,15 @@
     },
     "/cash_transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/CashTransaction" },
-      "description": "Financial ledger for tickets, fish sales/capital, and warung sales/capital."
+      "description": "Financial ledger for tickets, event tickets, fish sales/capital, and warung sales/capital."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/FishingEvent" },
+      "description": "Paid event tickets with participant list sourced from daily ticket holders."
     },
     "/tariff_settings/{settingId}": {
       "schema": { "$ref": "#/entities/TariffSettings" },
-      "description": "Duration tariff configuration document."
+      "description": "Daily ticket and fish price configuration document."
     }
   }
 }

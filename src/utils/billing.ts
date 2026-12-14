@@ -9,10 +9,11 @@ import type {
 export const TOTAL_SPOTS = 100;
 
 export const DEFAULT_TARIFF: TariffSettings = {
+  dailyTicketPrice: 30000,
+  fishPricePerKg: 30000,
   hourlyRate: 15000,
   minimumMinutes: 60,
   roundingIntervalMinutes: 30,
-  fishPricePerKg: 30000,
   updatedBy: 'Master',
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
@@ -114,12 +115,15 @@ export function calculateDailySummary(
   dateKey: string
 ): DailyProfitSummary {
   let ticketIncome = 0;
+  let eventIncome = 0;
   let fishIncome = 0;
   let warungIncome = 0;
   let otherIncome = 0;
   let fishExpense = 0;
   let warungExpense = 0;
+  let feedExpense = 0;
   let operationalExpense = 0;
+  let otherExpense = 0;
   let activeCount = 0;
   let cancelledCount = 0;
 
@@ -137,6 +141,8 @@ export function calculateDailySummary(
     if (tx.type === 'income') {
       if (tx.category === 'ticket') {
         ticketIncome += tx.amount;
+      } else if (tx.category === 'tiket_event') {
+        eventIncome += tx.amount;
       } else if (tx.category === 'jual_ikan') {
         fishIncome += tx.amount;
       } else if (tx.category === 'warung') {
@@ -149,28 +155,41 @@ export function calculateDailySummary(
         fishExpense += tx.amount;
       } else if (tx.category === 'modal_warung') {
         warungExpense += tx.amount;
-      } else {
+      } else if (tx.category === 'umpan_pakan') {
+        feedExpense += tx.amount;
+      } else if (tx.category === 'operational') {
         operationalExpense += tx.amount;
+      } else {
+        otherExpense += tx.amount;
       }
     }
   }
 
-  const totalIncome = ticketIncome + fishIncome + warungIncome + otherIncome;
+  const totalIncome = ticketIncome + eventIncome + fishIncome + warungIncome + otherIncome;
   const modalExpense = fishExpense + warungExpense;
-  const totalExpense = modalExpense + operationalExpense;
+  const operatingExpense = feedExpense + operationalExpense + otherExpense;
+  const totalExpense = modalExpense + operatingExpense;
+  const operatingProfit = totalIncome - operatingExpense;
+  const netCashFlow = totalIncome - totalExpense;
   return {
     dateKey,
     ticketIncome,
+    eventIncome,
     fishIncome,
     warungIncome,
     otherIncome,
     totalIncome,
     fishExpense,
     warungExpense,
+    feedExpense,
     operationalExpense,
+    otherExpense,
     modalExpense,
+    operatingExpense,
     totalExpense,
-    netProfit: totalIncome - operationalExpense,
+    operatingProfit,
+    netCashFlow,
+    netProfit: operatingProfit,
     activeCount,
     cancelledCount,
   };
@@ -191,39 +210,54 @@ export function calculateMonthlySummary(
   const dailyBreakdown = sortedDates.map((dk) => calculateDailySummary(transactions, dk));
 
   let ticketIncome = 0;
+  let eventIncome = 0;
   let fishIncome = 0;
   let warungIncome = 0;
   let otherIncome = 0;
   let fishExpense = 0;
   let warungExpense = 0;
+  let feedExpense = 0;
   let operationalExpense = 0;
+  let otherExpense = 0;
 
   for (const day of dailyBreakdown) {
     ticketIncome += day.ticketIncome;
+    eventIncome += day.eventIncome;
     fishIncome += day.fishIncome;
     warungIncome += day.warungIncome;
     otherIncome += day.otherIncome;
     fishExpense += day.fishExpense;
     warungExpense += day.warungExpense;
+    feedExpense += day.feedExpense;
     operationalExpense += day.operationalExpense;
+    otherExpense += day.otherExpense;
   }
 
-  const totalIncome = ticketIncome + fishIncome + warungIncome + otherIncome;
+  const totalIncome = ticketIncome + eventIncome + fishIncome + warungIncome + otherIncome;
   const modalExpense = fishExpense + warungExpense;
-  const totalExpense = modalExpense + operationalExpense;
+  const operatingExpense = feedExpense + operationalExpense + otherExpense;
+  const totalExpense = modalExpense + operatingExpense;
+  const operatingProfit = totalIncome - operatingExpense;
+  const netCashFlow = totalIncome - totalExpense;
   return {
     monthKey,
     ticketIncome,
+    eventIncome,
     fishIncome,
     warungIncome,
     otherIncome,
     totalIncome,
     fishExpense,
     warungExpense,
+    feedExpense,
     operationalExpense,
+    otherExpense,
     modalExpense,
+    operatingExpense,
     totalExpense,
-    netProfit: totalIncome - operationalExpense,
+    operatingProfit,
+    netCashFlow,
+    netProfit: operatingProfit,
     dailyBreakdown,
   };
 }
@@ -277,7 +311,9 @@ export function formatMonthLabel(monthKey: string): string {
 export function getCategoryLabel(category: TransactionCategory): string {
   switch (category) {
     case 'ticket':
-      return 'Tiket Lapak';
+      return 'Tiket Harian';
+    case 'tiket_event':
+      return 'Tiket Event';
     case 'jual_ikan':
       return 'Jual Ikan';
     case 'modal_ikan':

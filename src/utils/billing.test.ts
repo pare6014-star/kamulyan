@@ -175,31 +175,88 @@ test('daily and monthly summaries separate ticket, fish, warung, and modal/expen
       cancelledAt: null,
       cancelReason: null,
     },
+    {
+      id: '8',
+      type: 'income',
+      category: 'tiket_event',
+      amount: 20000,
+      description: 'Tiket Event Lomba Mancing - Lapak #12',
+      spotNumber: 12,
+      sessionId: 's2',
+      status: 'active',
+      createdAt: new Date(2026, 11, 3, 13, 0, 0).toISOString(),
+      recordedBy: 'Master',
+      cancelledBy: null,
+      cancelledAt: null,
+      cancelReason: null,
+    },
+    {
+      id: '9',
+      type: 'expense',
+      category: 'umpan_pakan',
+      amount: 5000,
+      description: 'Umpan cacing',
+      spotNumber: null,
+      sessionId: null,
+      status: 'active',
+      createdAt: new Date(2026, 11, 3, 9, 30, 0).toISOString(),
+      recordedBy: 'Kasir',
+      cancelledBy: null,
+      cancelledAt: null,
+      cancelReason: null,
+    },
+    {
+      id: '10',
+      type: 'expense',
+      category: 'other',
+      amount: 2000,
+      description: 'Parkir',
+      spotNumber: null,
+      sessionId: null,
+      status: 'active',
+      createdAt: new Date(2026, 11, 3, 9, 45, 0).toISOString(),
+      recordedBy: 'Kasir',
+      cancelledBy: null,
+      cancelledAt: null,
+      cancelReason: null,
+    },
   ];
 
   const dec3 = calculateDailySummary(transactions, '2026-12-03');
   assert.equal(dec3.ticketIncome, 30000);
+  assert.equal(dec3.eventIncome, 20000);
   assert.equal(dec3.fishIncome, 45000);
   assert.equal(dec3.warungIncome, 25000);
-  assert.equal(dec3.totalIncome, 100000);
+  assert.equal(dec3.totalIncome, 120000);
   assert.equal(dec3.fishExpense, 40000);
   assert.equal(dec3.warungExpense, 15000);
+  assert.equal(dec3.feedExpense, 5000);
+  assert.equal(dec3.otherExpense, 2000);
   assert.equal(dec3.operationalExpense, 0);
   assert.equal(dec3.modalExpense, 55000);
-  assert.equal(dec3.totalExpense, 55000);
-  assert.equal(dec3.netProfit, 100000);
-  assert.equal(dec3.activeCount, 5);
+  assert.equal(dec3.operatingExpense, 7000);
+  assert.equal(dec3.totalExpense, 62000);
+  assert.equal(dec3.operatingProfit, 113000);
+  assert.equal(dec3.netCashFlow, 58000);
+  assert.equal(dec3.netProfit, 113000);
+  assert.equal(dec3.activeCount, 8);
   assert.equal(dec3.cancelledCount, 1);
 
   const decMonth = calculateMonthlySummary(transactions, '2026-12');
   assert.equal(decMonth.ticketIncome, 75000);
+  assert.equal(decMonth.eventIncome, 20000);
   assert.equal(decMonth.fishIncome, 45000);
   assert.equal(decMonth.warungIncome, 25000);
-  assert.equal(decMonth.totalIncome, 145000);
+  assert.equal(decMonth.totalIncome, 165000);
+  assert.equal(decMonth.feedExpense, 5000);
+  assert.equal(decMonth.otherExpense, 2000);
+  assert.equal(decMonth.operatingExpense, 7000);
   assert.equal(decMonth.operationalExpense, 0);
   assert.equal(decMonth.modalExpense, 55000);
-  assert.equal(decMonth.totalExpense, 55000);
-  assert.equal(decMonth.netProfit, 145000);
+  assert.equal(decMonth.totalExpense, 62000);
+  assert.equal(decMonth.operatingProfit, 158000);
+  assert.equal(decMonth.netCashFlow, 103000);
+  assert.equal(decMonth.netProfit, 158000);
   assert.equal(decMonth.dailyBreakdown.length, 2);
 });
 

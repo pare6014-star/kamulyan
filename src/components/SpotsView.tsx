@@ -7,11 +7,13 @@ import {
   Clock,
   Plus,
   Search,
+  Ticket,
   Trash2,
   User,
 } from 'lucide-react';
 import type {
   CashTransaction,
+  FishingEvent,
   SpotSession,
   TariffSettings,
   UserAccount,
@@ -19,7 +21,6 @@ import type {
 import { canCancelRecord, canDeletePermanently } from '../utils/auth';
 import {
   calculateDailySummary,
-  calculateTicketCharge,
   formatClockTime,
   formatDuration,
   formatRupiah,
@@ -29,25 +30,44 @@ import {
 } from '../utils/billing';
 import { BottomSheet } from './BottomSheet';
 import { CashPaymentFields } from './CashPaymentFields';
+import { EventView } from './EventView';
 import { PageBanner } from './PageBanner';
 
 interface SpotsViewProps {
   currentUser: UserAccount;
   sessions: SpotSession[];
   transactions: CashTransaction[];
+  events: FishingEvent[];
   tariff: TariffSettings;
   nowMs: number;
-  onCheckIn: (spotNumber: number, anglerName: string, note: string) => void;
-  onCheckOut: (sessionId: string, finalFee: number, billedMinutes: number) => void;
+  onCheckIn: (
+    spotNumber: number,
+    anglerName: string,
+    note: string,
+    ticketFee: number
+  ) => void;
+  onCheckOut: (sessionId: string) => void;
   onMoveSpot: (sessionId: string, targetSpotNumber: number) => void;
   onCancelSession: (sessionId: string, reason: string) => void;
   onDeleteSessionPermanently: (sessionId: string) => void;
+  onCreateEvent: (payload: {
+    name: string;
+    eventDate: string;
+    ticketPrice: number;
+    note: string;
+    sessionIds: string[];
+  }) => void;
+  onAddEventParticipants: (eventId: string, sessionIds: string[]) => void;
+  onRemoveEventParticipant: (eventId: string, sessionId: string) => void;
+  onCancelEvent: (eventId: string, reason: string) => void;
+  onDeleteEventPermanently: (eventId: string) => void;
 }
 
 export function SpotsView({
   currentUser,
   sessions,
   transactions,
+  events,
   tariff,
   nowMs,
   onCheckIn,
@@ -55,21 +75,28 @@ export function SpotsView({
   onMoveSpot,
   onCancelSession,
   onDeleteSessionPermanently,
+  onCreateEvent,
+  onAddEventParticipants,
+  onRemoveEventParticipant,
+  onCancelEvent,
+  onDeleteEventPermanently,
 }: SpotsViewProps) {
+  const [viewTab, setViewTab] = useState<'daily' | 'event'>('daily');
+
   // Buy ticket pop-up state
   const [buySheetOpen, setBuySheetOpen] = useState(false);
   const [pickedSpotForBuy, setPickedSpotForBuy] = useState<number | null>(null);
   const [emptySearch, setEmptySearch] = useState('');
   const [anglerName, setAnglerName] = useState('');
   const [note, setNote] = useState('');
+  const [dailyPriceInput, setDailyPriceInput] = useState(String(tariff.dailyTicketPrice));
+  const [cashPaidInput, setCashPaidInput] = useState('');
 
   // Occupied spot detail/checkout sheet state
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [sheetMode, setSheetMode] = useState<'main' | 'move' | 'cancel'>('main');
   const [moveTargetSpot, setMoveTargetSpot] = useState<number | ''>('');
   const [cancelReason, setCancelReason] = useState('');
-  const [overrideFeeInput, setOverrideFeeInput] = useState('');
-  const [cashPaidInput, setCashPaidInput] = useState('');
 
   // Master-only delete confirmation
   const [deleteTargetSession, setDeleteTargetSession] = useState<SpotSession | null>(null);
@@ -122,20 +149,23 @@ export function SpotsView({
   );
 
   const nowIso = new Date(nowMs).toISOString();
-  const chargePreview = selectedActiveSession
-    ? calculateTicketCharge(selectedActiveSession.startedAt, nowIso, tariff)
-    : null;
-  const parsedOverrideFee = Number(overrideFeeInput.replace(/[^\d]/g, ''));
-  const effectiveFee =
-    chargePreview === null
-      ? 0
-      : currentUser.role === 'master' &&
-        overrideFeeInput.trim() !== '' &&
-        Number.isFinite(parsedOverrideFee)
-      ? parsedOverrideFee
-      : chargePreview.fee;
-  const cashPaid = resolveCashReceived(cashPaidInput, effectiveFee);
-  const isCashEnough = cashPaid >= effectiveFee;
+  const parsedDailyPrice = Number(dailyPriceInput.replace(/[^\d]/g, ''));
+  const effectiveDailyPrice =
+    currentUser.role === 'master' &&
+    dailyPriceInput.trim() !== '' &&
+    Number.isFinite(parsedDailyPrice)
+      ? parsedDailyPrice
+      : tariff.dailyTicketPrice;
+  const cashPaid = resolveCashReceived(cashPaidInput, effectiveDailyPrice);
+  const isCashEnough = cashPaid >= effectiveDailyPrice;
+
+  const getElapsedMinutes = (session: SpotSession) =>
+    Math.max(
+      0,
+      Math.floor(
+        (new Date(nowIso).getTime() - new Date(session.startedAt).getTime()) / 60000
+      )
+    );
 
   const openBuySheet = () => {
     setBuySheetOpen(true);
@@ -143,6 +173,8 @@ export function SpotsView({
     setEmptySearch('');
     setAnglerName('');
     setNote('');
+    setDailyPriceInput(String(tariff.dailyTicketPrice));
+    setCashPaidInput('');
   };
 
   const closeBuySheet = () => {
@@ -152,8 +184,13 @@ export function SpotsView({
 
   const handleCheckInSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (pickedSpotForBuy === null) return;
-    onCheckIn(pickedSpotForBuy, anglerName.trim(), note.trim());
+    if (pickedSpotForBuy === null || !isCashEnough) return;
+    onCheckIn(
+      pickedSpotForBuy,
+      anglerName.trim(),
+      note.trim(),
+      Math.max(0, Math.round(effectiveDailyPrice))
+    );
     closeBuySheet();
   };
 
@@ -162,8 +199,6 @@ export function SpotsView({
     setSheetMode('main');
     setMoveTargetSpot('');
     setCancelReason('');
-    setOverrideFeeInput('');
-    setCashPaidInput('');
   };
 
   const closeOccupiedSheet = () => {
@@ -172,9 +207,8 @@ export function SpotsView({
   };
 
   const handleCheckOutConfirm = () => {
-    if (!selectedActiveSession || !chargePreview) return;
-    if (!isCashEnough) return;
-    onCheckOut(selectedActiveSession.id, effectiveFee, chargePreview.billedMinutes);
+    if (!selectedActiveSession) return;
+    onCheckOut(selectedActiveSession.id);
     closeOccupiedSheet();
   };
 
@@ -199,6 +233,38 @@ export function SpotsView({
     <div className="space-y-4">
       <PageBanner variant="spots" operatorName={currentUser.displayName} nowMs={nowMs} />
 
+      {/* Daily vs Event sub-tabs */}
+      <div
+        className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl max-w-sm"
+        role="group"
+        aria-label="Pilih jenis tiket"
+      >
+        <button
+          type="button"
+          onClick={() => setViewTab('daily')}
+          className={`min-h-[42px] px-3 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+            viewTab === 'daily'
+              ? 'bg-white text-teal-800 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Tiket Harian
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab('event')}
+          className={`min-h-[42px] px-3 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+            viewTab === 'event'
+              ? 'bg-white text-teal-800 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Event
+        </button>
+      </div>
+
+      {viewTab === 'daily' ? (
+        <>
       {/* Simple Spot Occupancy Card + Beli Tiket CTA right next to it */}
       <section
         aria-label="Status lapak dan beli tiket"
@@ -239,7 +305,7 @@ export function SpotsView({
 
         <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
-            Tarif durasi {formatRupiah(tariff.hourlyRate)}/jam · Bayar di akhir
+            Tiket harian {formatRupiah(tariff.dailyTicketPrice)} · Bayar di awal, tiket dikembalikan saat pulang
           </span>
           <span className="font-mono tabular-nums text-slate-700">
             Tiket hari ini: <strong>{formatRupiah(todaySummary.ticketIncome)}</strong>
@@ -253,7 +319,7 @@ export function SpotsView({
           <div>
             <h2 className="text-base font-bold text-slate-900">Pemancing Sedang Aktif</h2>
             <p className="text-xs text-slate-500">
-              Ketuk lapak terisi untuk hitung durasi &amp; bayar di akhir
+              Ketuk lapak terisi untuk menandai tiket dikembalikan saat pemancing pulang
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap shrink-0">
@@ -299,13 +365,13 @@ export function SpotsView({
         ) : (
           <div className="divide-y divide-slate-100">
             {activeSessions.map((session) => {
-              const preview = calculateTicketCharge(session.startedAt, nowIso, tariff);
+              const elapsedMinutes = getElapsedMinutes(session);
               return (
                 <button
                   key={session.id}
                   type="button"
                   onClick={() => openOccupiedSheet(session.id)}
-                  aria-label={`Lapak ${session.spotNumber} ${session.anglerName || 'Pemancing'} ${formatDuration(preview.elapsedMinutes)}`}
+                  aria-label={`Lapak ${session.spotNumber} ${session.anglerName || 'Pemancing'} ${formatDuration(elapsedMinutes)}`}
                   className="w-full min-h-[60px] py-3 px-2 -mx-2 rounded-xl hover:bg-amber-50/70 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -322,17 +388,25 @@ export function SpotsView({
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className="font-mono tabular-nums text-amber-800 font-semibold">
-                          {formatDuration(preview.elapsedMinutes)}
+                          {formatDuration(elapsedMinutes)}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>{session.checkedInBy}</span>
+                        <span
+                          className={
+                            session.ticketFee > 0
+                              ? 'font-semibold text-emerald-700'
+                              : 'font-semibold text-rose-700'
+                          }
+                        >
+                          {session.ticketFee > 0 ? 'Tiket lunas' : 'Belum bayar'}
+                        </span>
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span className="text-sm font-bold font-mono tabular-nums text-teal-700">
-                      {formatRupiah(preview.fee)}
+                      {formatRupiah(session.ticketFee)}
                     </span>
                     <ChevronRight className="w-4 h-4 text-slate-400" />
                   </div>
@@ -395,8 +469,10 @@ export function SpotsView({
                         </span>
                       ) : (
                         <span>
-                          {formatDuration(session.billedMinutes)} · Operator:{' '}
-                          {session.checkedOutBy ?? session.checkedInBy}
+                          {session.ticketFee > 0
+                            ? `Tiket lunas ${formatRupiah(session.ticketFee)}`
+                            : 'Tiket tidak tercatat'}{' '}
+                          · Operator: {session.checkedOutBy ?? session.checkedInBy}
                         </span>
                       )}
                     </div>
@@ -439,7 +515,7 @@ export function SpotsView({
         }
         subtitle={
           pickedSpotForBuy !== null
-            ? `Dicatat oleh ${currentUser.displayName} · Tarif ${formatRupiah(tariff.hourlyRate)}/jam`
+            ? `Dicatat oleh ${currentUser.displayName} · Tiket harian ${formatRupiah(tariff.dailyTicketPrice)}`
             : `${availableCount} lapak tersedia untuk dipilih`
         }
       >
@@ -483,19 +559,50 @@ export function SpotsView({
           </div>
         ) : (
           <form onSubmit={handleCheckInSubmit} className="space-y-4">
-            <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 flex items-center justify-between text-sm">
-              <span className="text-slate-600 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-teal-700" />
-                Jam Mulai ({formatClockTime(nowIso)})
-              </span>
-              <button
-                type="button"
-                onClick={() => setPickedSpotForBuy(null)}
-                className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
-              >
-                Ganti Nomor
-              </button>
+            <div className="rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 space-y-2">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-teal-900 flex items-center gap-2 font-semibold">
+                  <Clock className="w-4 h-4" />
+                  Jam Mulai {formatClockTime(nowIso)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPickedSpotForBuy(null)}
+                  className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                >
+                  Ganti Nomor
+                </button>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-teal-900 flex items-center gap-2">
+                  <Ticket className="w-4 h-4" />
+                  Tiket Harian
+                </span>
+                <span className="text-xl font-bold font-mono tabular-nums text-teal-800">
+                  {formatRupiah(effectiveDailyPrice)}
+                </span>
+              </div>
             </div>
+
+            {currentUser.role === 'master' ? (
+              <div>
+                <label
+                  htmlFor="buy-daily-price"
+                  className="block text-xs font-semibold text-slate-600 mb-1"
+                >
+                  Harga Tiket Transaksi Ini (Khusus Master, opsional)
+                </label>
+                <input
+                  id="buy-daily-price"
+                  type="text"
+                  inputMode="numeric"
+                  value={dailyPriceInput}
+                  onChange={(e) => setDailyPriceInput(e.target.value.replace(/[^\d]/g, ''))}
+                  placeholder={`Default ${formatRupiah(tariff.dailyTicketPrice)}`}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm font-mono tabular-nums text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-teal-700"
+                />
+              </div>
+            ) : null}
 
             <div>
               <label
@@ -535,11 +642,20 @@ export function SpotsView({
               />
             </div>
 
+            <CashPaymentFields
+              id="buy-ticket-cash-paid"
+              total={effectiveDailyPrice}
+              value={cashPaidInput}
+              onChange={setCashPaidInput}
+            />
+
             <button
               type="submit"
-              className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-base transition-colors cursor-pointer"
+              disabled={!isCashEnough}
+              className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              Mulai Mancing Sekarang
+              <Ticket className="w-5 h-5" />
+              Bayar &amp; Beri Tiket
             </button>
           </form>
         )}
@@ -560,7 +676,7 @@ export function SpotsView({
             : undefined
         }
       >
-        {selectedActiveSession && chargePreview ? (
+        {selectedActiveSession ? (
           sheetMode === 'main' ? (
             <div className="space-y-4">
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
@@ -579,60 +695,57 @@ export function SpotsView({
                   </div>
                 ) : null}
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-slate-600">Durasi Berjalan</span>
+                  <span className="text-slate-600">Jam Masuk</span>
                   <span className="font-mono tabular-nums font-semibold text-slate-900">
-                    {formatDuration(chargePreview.elapsedMinutes)}
+                    {formatClockTime(selectedActiveSession.startedAt)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-slate-600">Durasi Ditagih</span>
+                  <span className="text-slate-600">Durasi Berjalan</span>
                   <span className="font-mono tabular-nums font-semibold text-slate-900">
-                    {formatDuration(chargePreview.billedMinutes)}
+                    {formatDuration(getElapsedMinutes(selectedActiveSession))}
                   </span>
                 </div>
                 <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between">
-                  <span className="text-sm font-bold text-slate-900">Total Bayar Tiket</span>
-                  <span className="text-2xl font-bold font-mono tabular-nums text-teal-700">
-                    {formatRupiah(effectiveFee)}
-                  </span>
+                  <span className="text-sm font-bold text-slate-900">Tiket Dibayar</span>
+                  <div className="text-right">
+                    <span className="text-2xl font-bold font-mono tabular-nums text-teal-700">
+                      {formatRupiah(selectedActiveSession.ticketFee)}
+                    </span>
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        selectedActiveSession.ticketFee > 0
+                          ? 'text-emerald-700'
+                          : 'text-rose-700'
+                      }`}
+                    >
+                      {selectedActiveSession.ticketFee > 0 ? 'Lunas di awal' : 'Belum tercatat'}
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              {currentUser.role === 'master' ? (
-                <div>
-                  <label
-                    htmlFor="override-fee"
-                    className="block text-xs font-semibold text-slate-600 mb-1"
-                  >
-                    Ubah Nominal Manual (Khusus Master, opsional)
-                  </label>
-                  <input
-                    id="override-fee"
-                    type="text"
-                    inputMode="numeric"
-                    value={overrideFeeInput}
-                    onChange={(e) => setOverrideFeeInput(e.target.value.replace(/[^\d]/g, ''))}
-                    placeholder={`Kosongkan untuk pakai ${formatRupiah(chargePreview.fee)}`}
-                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm font-mono tabular-nums text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-teal-700"
-                  />
+              {selectedActiveSession.ticketFee <= 0 ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+                  Sesi ini dibuat sebelum tiket harian diterapkan. Saat pemancing pulang, tiket{' '}
+                  <strong>{formatRupiah(tariff.dailyTicketPrice)}</strong> akan ditagih satu kali.
                 </div>
-              ) : null}
-
-              <CashPaymentFields
-                id="ticket-cash-paid"
-                total={effectiveFee}
-                value={cashPaidInput}
-                onChange={setCashPaidInput}
-              />
+              ) : (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900">
+                  Pemancing sudah membayar tiket. Saat pulang, minta tiketnya kembali lalu tekan
+                  tombol di bawah. Tidak ada pembayaran lagi.
+                </div>
+              )}
 
               <button
                 type="button"
                 onClick={handleCheckOutConfirm}
-                disabled={!isCashEnough}
-                className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-base flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <CheckCircle2 className="w-5 h-5" />
-                Selesai &amp; Bayar Tiket
+                {selectedActiveSession.ticketFee > 0
+                  ? 'Tiket Dikembalikan · Pemancing Pulang'
+                  : 'Selesai & Tagih Tiket'}
               </button>
 
               <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -777,6 +890,20 @@ export function SpotsView({
           </div>
         ) : null}
       </BottomSheet>
+        </>
+      ) : (
+        <EventView
+          currentUser={currentUser}
+          sessions={sessions}
+          events={events}
+          nowMs={nowMs}
+          onCreateEvent={onCreateEvent}
+          onAddEventParticipants={onAddEventParticipants}
+          onRemoveEventParticipant={onRemoveEventParticipant}
+          onCancelEvent={onCancelEvent}
+          onDeleteEventPermanently={onDeleteEventPermanently}
+        />
+      )}
     </div>
   );
 }

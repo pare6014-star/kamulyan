@@ -1,5 +1,6 @@
 import type {
   CashTransaction,
+  FishingEvent,
   SpotSession,
   TariffSettings,
   TransactionCategory,
@@ -16,6 +17,9 @@ export const BLUEPRINT_LIMITS = {
   maxCancelReasonLength: 200,
   maxTimestampStrLength: 40,
   maxSharedUids: 10,
+  maxEventNameLength: 100,
+  maxEventNoteLength: 200,
+  maxEventParticipants: 100,
   minSpotNumber: 1,
   maxSpotNumber: 100,
 } as const;
@@ -24,6 +28,7 @@ export const BOOTSTRAP_MASTER_EMAIL = 'nglaraskamulyan@gmail.com';
 
 const VALID_CATEGORIES: TransactionCategory[] = [
   'ticket',
+  'tiket_event',
   'jual_ikan',
   'modal_ikan',
   'warung',
@@ -181,6 +186,10 @@ export function sanitizeTariffPayload(
   return {
     ownerUid: sanitizeDocumentId(ownerUid, 'uid'),
     sharedUids: sanitizeSharedUids(ownerUid, sharedUids),
+    dailyTicketPrice: Math.max(
+      0,
+      Math.round(Number(tariff.dailyTicketPrice ?? DEFAULT_TARIFF.dailyTicketPrice) || 0)
+    ),
     hourlyRate: Math.max(0, Math.round(Number(tariff.hourlyRate) || 0)),
     minimumMinutes: Math.max(1, Number.isFinite(rawMin) ? Math.round(rawMin) : 60),
     roundingIntervalMinutes: Math.max(1, Number.isFinite(rawRound) ? Math.round(rawRound) : 30),
@@ -193,6 +202,54 @@ export function sanitizeTariffPayload(
       tariff.updatedAt || new Date().toISOString(),
       BLUEPRINT_LIMITS.maxTimestampStrLength
     ),
+  };
+}
+
+export function sanitizeFishingEventPayload(
+  event: FishingEvent,
+  ownerUid: string,
+  sharedUids: string[] = []
+) {
+  const participants = Array.isArray(event.participants)
+    ? event.participants.slice(0, BLUEPRINT_LIMITS.maxEventParticipants).map((participant) => ({
+        sessionId: sanitizeDocumentId(participant.sessionId, 'ses'),
+        spotNumber: clampSpotNumber(participant.spotNumber),
+        anglerName: sanitizeBoundedString(
+          participant.anglerName,
+          BLUEPRINT_LIMITS.maxAnglerNameLength
+        ),
+        ticketTransactionId: participant.ticketTransactionId
+          ? sanitizeDocumentId(participant.ticketTransactionId, 'tx')
+          : '',
+        eventTransactionId: participant.eventTransactionId
+          ? sanitizeDocumentId(participant.eventTransactionId, 'tx')
+          : '',
+        amount: Math.max(0, Math.round(Number(participant.amount) || 0)),
+      }))
+    : [];
+
+  return {
+    id: sanitizeDocumentId(event.id, 'evt'),
+    ownerUid: sanitizeDocumentId(ownerUid, 'uid'),
+    sharedUids: sanitizeSharedUids(ownerUid, sharedUids),
+    name: sanitizeBoundedString(event.name, BLUEPRINT_LIMITS.maxEventNameLength),
+    eventDate: sanitizeBoundedString(event.eventDate, 10),
+    ticketPrice: Math.max(0, Math.round(Number(event.ticketPrice) || 0)),
+    note: sanitizeBoundedString(event.note, BLUEPRINT_LIMITS.maxEventNoteLength),
+    status: event.status === 'cancelled' ? ('cancelled' as const) : ('active' as const),
+    participants,
+    createdAt: sanitizeBoundedString(
+      event.createdAt || new Date().toISOString(),
+      BLUEPRINT_LIMITS.maxTimestampStrLength
+    ),
+    createdBy: sanitizeOperatorLabel(event.createdBy),
+    cancelledBy: event.cancelledBy ? sanitizeOperatorLabel(event.cancelledBy) : null,
+    cancelledAt: event.cancelledAt
+      ? sanitizeBoundedString(event.cancelledAt, BLUEPRINT_LIMITS.maxTimestampStrLength)
+      : null,
+    cancelReason: event.cancelReason
+      ? sanitizeBoundedString(event.cancelReason, BLUEPRINT_LIMITS.maxCancelReasonLength)
+      : null,
   };
 }
 

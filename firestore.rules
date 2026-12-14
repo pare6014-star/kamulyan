@@ -234,6 +234,7 @@ service cloud.firestore {
         && data.category.size() <= 32
         && data.category in [
           'ticket',
+          'tiket_event',
           'jual_ikan',
           'modal_ikan',
           'warung',
@@ -268,6 +269,7 @@ service cloud.firestore {
       return data.keys().hasAll([
           'ownerUid',
           'sharedUids',
+          'dailyTicketPrice',
           'hourlyRate',
           'minimumMinutes',
           'roundingIntervalMinutes',
@@ -278,6 +280,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerUid',
           'sharedUids',
+          'dailyTicketPrice',
           'hourlyRate',
           'minimumMinutes',
           'roundingIntervalMinutes',
@@ -288,6 +291,8 @@ service cloud.firestore {
         ])
         && isValidId(data.ownerUid)
         && isValidSharedUids(data.sharedUids)
+        && (data.dailyTicketPrice is int || data.dailyTicketPrice is float)
+        && data.dailyTicketPrice >= 0
         && (data.hourlyRate is int || data.hourlyRate is float)
         && data.hourlyRate >= 0
         && data.minimumMinutes is int
@@ -301,6 +306,105 @@ service cloud.firestore {
         && data.updatedAt.size() >= 10
         && data.updatedAt.size() <= 40
         && data.serverUpdatedAt is timestamp;
+    }
+
+    function isValidEventParticipant(participant) {
+      return participant is map
+        && participant.keys().hasAll([
+          'sessionId',
+          'spotNumber',
+          'anglerName',
+          'ticketTransactionId',
+          'eventTransactionId',
+          'amount'
+        ])
+        && participant.keys().hasOnly([
+          'sessionId',
+          'spotNumber',
+          'anglerName',
+          'ticketTransactionId',
+          'eventTransactionId',
+          'amount'
+        ])
+        && isValidId(participant.sessionId)
+        && participant.spotNumber is int
+        && participant.spotNumber >= 1
+        && participant.spotNumber <= 100
+        && participant.anglerName is string
+        && participant.anglerName.size() <= 100
+        && participant.ticketTransactionId is string
+        && participant.ticketTransactionId.size() <= 128
+        && participant.eventTransactionId is string
+        && participant.eventTransactionId.size() <= 128
+        && (participant.amount is int || participant.amount is float)
+        && participant.amount >= 0;
+    }
+
+    function isValidFishingEvent(data, eventId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'sharedUids',
+          'name',
+          'eventDate',
+          'ticketPrice',
+          'note',
+          'status',
+          'participants',
+          'createdAt',
+          'serverCreatedAt',
+          'updatedAt',
+          'createdBy',
+          'cancelledBy',
+          'cancelledAt',
+          'cancelReason'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'sharedUids',
+          'name',
+          'eventDate',
+          'ticketPrice',
+          'note',
+          'status',
+          'participants',
+          'createdAt',
+          'serverCreatedAt',
+          'updatedAt',
+          'createdBy',
+          'cancelledBy',
+          'cancelledAt',
+          'cancelReason'
+        ])
+        && isValidId(data.id)
+        && data.id == eventId
+        && isValidId(data.ownerUid)
+        && isValidSharedUids(data.sharedUids)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 100
+        && data.eventDate is string
+        && data.eventDate.size() == 10
+        && (data.ticketPrice is int || data.ticketPrice is float)
+        && data.ticketPrice >= 0
+        && data.note is string
+        && data.note.size() <= 200
+        && data.status is string
+        && data.status in ['active', 'cancelled']
+        && data.participants is list
+        && data.participants.size() <= 100
+        && (data.participants.size() == 0
+          || (data.participants[0] is map && isValidEventParticipant(data.participants[0])))
+        && data.createdAt is string
+        && data.createdAt.size() >= 10
+        && data.createdAt.size() <= 40
+        && data.serverCreatedAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidOperatorLabel(data.createdBy)
+        && (data.cancelledBy == null || isValidOperatorLabel(data.cancelledBy))
+        && (data.cancelledAt == null || (data.cancelledAt is string && data.cancelledAt.size() <= 40))
+        && (data.cancelReason == null || (data.cancelReason is string && data.cancelReason.size() <= 200));
     }
 
     match /users/{userId} {
@@ -444,8 +548,12 @@ service cloud.firestore {
           || (
             existing().status == 'active'
             && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids)
-            && incoming().status == 'cancelled'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledAt', 'cancelReason', 'updatedAt'])
+            && (
+              (incoming().status == 'cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledBy', 'cancelledAt', 'cancelReason', 'updatedAt']))
+              || (incoming().status == 'active'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['spotNumber', 'description', 'updatedAt']))
+            )
           )
         );
       allow delete: if isValidId(transactionId) && isAdmin();
@@ -468,6 +576,7 @@ service cloud.firestore {
         && incoming().ownerUid == existing().ownerUid
         && incoming().serverUpdatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
+          'dailyTicketPrice',
           'hourlyRate',
           'minimumMinutes',
           'roundingIntervalMinutes',
@@ -478,6 +587,44 @@ service cloud.firestore {
           'sharedUids'
         ]);
       allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId)
+        && isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isBootstrapAdmin());
+      allow create: if isValidId(eventId)
+        && isVerifiedUser()
+        && isValidFishingEvent(incoming(), eventId)
+        && incoming().ownerUid == request.auth.uid
+        && (incoming().status == 'active' || isAdmin())
+        && incoming().serverCreatedAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId)
+        && isVerifiedUser()
+        && isValidFishingEvent(incoming(), eventId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().serverCreatedAt == existing().serverCreatedAt
+        && incoming().updatedAt == request.time
+        && (existing().ownerUid == request.auth.uid || request.auth.uid in existing().sharedUids || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'eventDate',
+          'ticketPrice',
+          'note',
+          'status',
+          'participants',
+          'cancelledBy',
+          'cancelledAt',
+          'cancelReason',
+          'updatedAt',
+          'sharedUids'
+        ]);
+      allow delete: if isValidId(eventId) && isAdmin();
     }
 
     match /test/{docId} {
